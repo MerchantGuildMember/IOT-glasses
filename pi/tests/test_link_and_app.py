@@ -175,3 +175,14 @@ def test_describe_scene_survives_network_error(glasses, monkeypatch):
     monkeypatch.setattr(glasses.link, "upload_photo", boom)
     assert glasses.describe_scene() == ""
     assert glasses.speaker.said[-1] == "Sorry, something went wrong."
+def test_readings_are_rate_limited(glasses):
+    # Regression: the first temperature reading waited 10 s after boot,
+    # because the "last sent" time started at 0 and the clock starts near 0.
+
+    run_walk(glasses, steps=100, dt=0.05)  # 5 seconds
+    distance_msgs = [p for t, p in glasses.link.published if t.endswith("/readings") and "distance_mm" in p]
+    climate_msgs = [p for t, p in glasses.link.published if t.endswith("/readings") and "temperature_c" in p]
+    assert 4 <= len(distance_msgs) <= 6  # about one a second, not 20 a second
+    assert len(climate_msgs) == 1
+
+
