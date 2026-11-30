@@ -14,8 +14,10 @@ def speak(text: str) -> None:
     if shutil.which("espeak-ng") is None:
         print("[speak] espeak-ng not installed, printing instead:", text)
         return
-    # -s 150 = words per minute, a calm speaking speed
-    subprocess.run(["espeak-ng", "-s", "150", text], check=False)
+    # -s 150 = words per minute, a calm speaking speed.
+    # "--" ends the options, so text starting with "-" (for example an LLM
+    # reply like "-w file.wav") is spoken, not treated as an espeak option.
+    subprocess.run(["espeak-ng", "-s", "150", "--", text[:500]], check=False)
 
 
 if __name__ == "__main__":
