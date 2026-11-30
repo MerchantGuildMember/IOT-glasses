@@ -93,7 +93,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
     return Settings(
         session_secret=_require_secret(env, "SESSION_SECRET"),
         device_token=_require_secret(env, "DEVICE_TOKEN"),
-        data_encryption_key=env.get("DATA_ENCRYPTION_KEY", "").strip(),
+        data_encryption_key=_require_fernet_key(env),
         database_path=Path(env.get("DATABASE_PATH") or data_dir / "glasses.db"),
         data_dir=data_dir,
         llm_backend=llm_backend,
@@ -103,3 +103,19 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         login_lockout_seconds=_int(env, "LOGIN_LOCKOUT_SECONDS", 300),
     )
 
+
+
+def _require_fernet_key(env: dict[str, str]) -> str:
+    from cryptography.fernet import Fernet
+
+    key = env.get("DATA_ENCRYPTION_KEY", "").strip()
+    if not key:
+        raise SettingsError(
+            "DATA_ENCRYPTION_KEY is not set. Generate one with: "
+            'python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"'
+        )
+    try:
+        Fernet(key.encode())
+    except (ValueError, TypeError) as exc:
+        raise SettingsError("DATA_ENCRYPTION_KEY is not a valid Fernet key (44 characters, URL-safe base64).") from exc
+    return key
