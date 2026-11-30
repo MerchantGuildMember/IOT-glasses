@@ -22,6 +22,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Settings, load_settings
+from .db import Database
+from .passwords import DUMMY_HASH, verify_password
 from .llm import describe_image
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -31,9 +33,11 @@ ALLOWED_TYPES = {"image/jpeg", "image/png"}
 def create_app(settings: Settings) -> FastAPI:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     latest_image = settings.data_dir / "latest.jpg"
+    db = Database(settings.database_path)
 
     app = FastAPI(title="Smart Glasses", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
+    app.state.db = db
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.session_secret,
@@ -57,8 +61,15 @@ def create_app(settings: Settings) -> FastAPI:
         state["status"] = status
         state["updated_at"] = time.time()
 
+    def current_user(request: Request) -> str | None:
+        """The logged-in username, or None. A deleted user loses access at once."""
+        username = request.session.get("user")
+        if username and db.get_password_hash(username) is not None:
+            return username
+        return None
+
     def is_logged_in(request: Request) -> bool:
-        return request.session.get("user") == settings.dashboard_user
+        return current_user(request) is not None
 
     # ---------- Login ----------
 
@@ -69,10 +80,14 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post("/login")
     async def login(request: Request):
         form = await request.form()
-        username_ok = secrets.compare_digest(str(form.get("username", "")), settings.dashboard_user)
-        password_ok = secrets.compare_digest(str(form.get("password", "")), settings.dashboard_password)
-        if username_ok and password_ok:
-            request.session["user"] = settings.dashboard_user
+        username = str(form.get("username", ""))[:64]
+        password = str(form.get("password", ""))[:256]
+        stored = db.get_password_hash(username)
+        # Unknown user: still check against a dummy hash so the response takes the same time.
+        password_ok = verify_password(password, stored or DUMMY_HASH)
+        if stored is not None and password_ok:
+            request.session.clear()  # fresh session on login (stops session fixation)
+            request.session["user"] = username
             return RedirectResponse("/", status_code=303)
         return templates.TemplateResponse(
             request, "login.html", {"error": "Wrong username or password"}, status_code=401
@@ -87,9 +102,10 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     async def dashboard(request: Request):
-        if not is_logged_in(request):
+        user = current_user(request)
+        if user is None:
             return RedirectResponse("/login", status_code=303)
-        return templates.TemplateResponse(request, "index.html", {"user": settings.dashboard_user})
+        return templates.TemplateResponse(request, "index.html", {"user": user})
 
     @app.get("/api/state")
     async def get_state(request: Request):
