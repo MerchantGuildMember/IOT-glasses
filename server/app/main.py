@@ -25,6 +25,7 @@ from .config import Settings, load_settings
 from .crypto import Encryptor
 from .db import Database
 from .passwords import DUMMY_HASH, verify_password
+from .security import SecurityHeadersMiddleware
 from .storage import CaptureStore
 from .llm import describe_image
 
@@ -48,6 +49,7 @@ def create_app(settings: Settings) -> FastAPI:
         https_only=settings.https_only,
         max_age=8 * 3600,
     )
+    app.add_middleware(SecurityHeadersMiddleware, https_only=settings.https_only)
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
     templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
