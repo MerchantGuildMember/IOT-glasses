@@ -22,6 +22,38 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT    NOT NULL,
     created_at    REAL    NOT NULL DEFAULT (unixepoch('subsec'))
 );
+
+-- One row per photo. The photo itself is an encrypted file on disk; the
+-- description is encrypted inside the row (BLOB).
+CREATE TABLE IF NOT EXISTS captures (
+    id              INTEGER PRIMARY KEY,
+    device_id       TEXT    NOT NULL,
+    created_at      REAL    NOT NULL,
+    media_type      TEXT    NOT NULL CHECK (media_type IN ('image/jpeg', 'image/png')),
+    image_file      TEXT    NOT NULL,
+    description_enc BLOB,
+    status          TEXT    NOT NULL
+);
+
+-- Sensor readings sent over pub-sub (distance, temperature, humidity).
+CREATE TABLE IF NOT EXISTS readings (
+    id          INTEGER PRIMARY KEY,
+    device_id   TEXT    NOT NULL,
+    kind        TEXT    NOT NULL CHECK (kind IN ('distance_mm', 'temperature_c', 'humidity_pct')),
+    value       REAL    NOT NULL,
+    created_at  REAL    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS readings_by_time ON readings (device_id, kind, created_at);
+
+-- Obstacle alerts worked out on the Pi.
+CREATE TABLE IF NOT EXISTS alerts (
+    id                   INTEGER PRIMARY KEY,
+    device_id            TEXT    NOT NULL,
+    level                TEXT    NOT NULL CHECK (level IN ('clear', 'caution', 'danger')),
+    distance_mm          INTEGER,
+    time_to_collision_s  REAL,
+    created_at           REAL    NOT NULL
+);
 """
 
 
@@ -76,3 +108,62 @@ class Database:
     def count_users(self) -> int:
         with self.cursor() as cur:
             return cur.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+    # ---------- captures ----------
+
+    def add_capture(self, device_id: str, created_at: float, media_type: str, image_file: str, status: str) -> int:
+        with self.cursor() as cur:
+            cur.execute(
+                "INSERT INTO captures (device_id, created_at, media_type, image_file, status) VALUES (?, ?, ?, ?, ?)",
+                (device_id, created_at, media_type, image_file, status),
+            )
+            return cur.lastrowid
+
+    def update_capture(self, capture_id: int, status: str, description_enc: bytes | None = None) -> None:
+        with self.cursor() as cur:
+            cur.execute(
+                "UPDATE captures SET status = ?, description_enc = COALESCE(?, description_enc) WHERE id = ?",
+                (status, description_enc, capture_id),
+            )
+
+    def get_capture(self, capture_id: int) -> sqlite3.Row | None:
+        with self.cursor() as cur:
+            return cur.execute("SELECT * FROM captures WHERE id = ?", (capture_id,)).fetchone()
+
+    def latest_capture(self) -> sqlite3.Row | None:
+        with self.cursor() as cur:
+            return cur.execute("SELECT * FROM captures ORDER BY id DESC LIMIT 1").fetchone()
+
+    def recent_captures(self, limit: int = 10) -> list[sqlite3.Row]:
+        with self.cursor() as cur:
+            return cur.execute("SELECT * FROM captures ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+
+    # ---------- readings and alerts ----------
+
+    def add_reading(self, device_id: str, kind: str, value: float, created_at: float) -> None:
+        with self.cursor() as cur:
+            cur.execute(
+                "INSERT INTO readings (device_id, kind, value, created_at) VALUES (?, ?, ?, ?)",
+                (device_id, kind, value, created_at),
+            )
+
+    def recent_readings(self, kind: str, limit: int = 60) -> list[sqlite3.Row]:
+        with self.cursor() as cur:
+            rows = cur.execute(
+                "SELECT device_id, kind, value, created_at FROM readings WHERE kind = ? ORDER BY created_at DESC LIMIT ?",
+                (kind, limit),
+            ).fetchall()
+        return list(reversed(rows))
+
+    def add_alert(
+        self, device_id: str, level: str, distance_mm: int | None, time_to_collision_s: float | None, created_at: float
+    ) -> None:
+        with self.cursor() as cur:
+            cur.execute(
+                "INSERT INTO alerts (device_id, level, distance_mm, time_to_collision_s, created_at) VALUES (?, ?, ?, ?, ?)",
+                (device_id, level, distance_mm, time_to_collision_s, created_at),
+            )
+
+    def recent_alerts(self, limit: int = 20) -> list[sqlite3.Row]:
+        with self.cursor() as cur:
+            return cur.execute("SELECT * FROM alerts ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
