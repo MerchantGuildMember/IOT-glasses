@@ -78,7 +78,36 @@ cd ~/IOT-glasses/pi
 python3 -m venv --system-site-packages .venv   # system packages give you gpiozero
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env    # then edit SERVER_URL and DEVICE_TOKEN
+cp .env.example .env    # then edit SERVER_URL, DEVICE_TOKEN and the MQTT settings
+chmod 600 .env          # only your user can read the secrets
+python -m glasses --fake --steps 120   # runs the full program with fake sensors
 ```
 
 Fritzing: the brief wants a Fritzing sketch of this wiring. Fritzing has parts for the Pi 4, DHT22, LED and resistor. Search "VL53L0X" in its parts bin, or use the Adafruit Fritzing library.
+
+## First run checklist (when the Pi is wired up)
+
+Do these in order. Each step tests one thing, so if something breaks you know where.
+
+1. **Pi security first.** `passwd` (change the default password), set up SSH keys,
+   `sudo apt update && sudo apt full-upgrade -y`.
+2. **I2C sees the ToF sensor.** `i2cdetect -y 1` shows `29`. If not: check VIN/GND/SDA/SCL and that I2C is enabled.
+3. **Distance readings make sense.** `python distance_alert.py`. Hold your hand at about 20 cm, then 50 cm: the
+   numbers should follow. `8190` means nothing in range (normal when pointing at open space). The LED lights under 50 cm.
+4. **Speaker.** `python speak.py "test"`.
+5. **DHT22.** `python dht_monitor.py`. One failed read now and then is normal.
+6. **Unit tests on the Pi.** `pip install pytest && pytest` (in `pi/`). All should pass, same as on the PC.
+7. **Fake mode, then real mode, offline.** `python -m glasses --fake --steps 120`, then `python -m glasses`.
+   Walk towards a wall: LED blinks (caution), then stays on and it says "Stop" (danger).
+8. **Server on your PC first.** Run the server (see README), set `SERVER_URL=http://<PC IP>:8000` and
+   `ALLOW_INSECURE_HTTP=1` in `pi/.env`, press Enter on the Pi, check the photo on the dashboard.
+9. **Full setup.** After [docs/DEPLOY.md](../docs/DEPLOY.md): `SERVER_URL=https://<your domain>`, remove
+   `ALLOW_INSECURE_HTTP`, set `MQTT_HOST` and the Pi's MQTT password. The dashboard should show
+   the device as **online**, live distance, and alerts. Try "Say it" and "Ask glasses to look".
+10. **Start at boot.** Install `deploy/systemd/glasses-pi.service` and reboot.
+
+## Fritzing sketch checklist
+
+Parts: Raspberry Pi 4, VL53L0X breakout, DHT22, red LED + 220 Ω resistor, speaker (3.5 mm or MAX98357A).
+Use the wire colours above (red 3.3 V, black GND, blue SDA, yellow SCL) so the sketch matches the photos in the screencast.
+Export as PNG into `docs/` and link it from the README.
