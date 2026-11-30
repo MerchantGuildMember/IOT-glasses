@@ -52,8 +52,9 @@ class Glasses:
         self.detector = ObstacleDetector(AlertThresholds(danger_mm=settings.alert_mm, caution_mm=settings.caution_mm))
         self.link = link_factory(settings, self.on_command)
         self.capture_requests: queue.Queue[str] = queue.Queue()
-        self._last_reading_at = 0.0
-        self._last_climate_at = 0.0
+        # None = "never sent", so the first step always sends.
+        self._last_reading_at: float | None = None
+        self._last_climate_at: float | None = None
         self.last_assessment = None
 
     # ---------- commands from the carer ----------
@@ -77,12 +78,12 @@ class Glasses:
             if assessment.level in WARNINGS:
                 self.speaker.say(WARNINGS[assessment.level])
 
-        if now - self._last_reading_at >= self.settings.reading_interval_s:
+        if self._last_reading_at is None or now - self._last_reading_at >= self.settings.reading_interval_s:
             self._last_reading_at = now
             # 8190 = "nothing in range", the same code the sensor itself uses.
             self.link.publish_reading(distance_mm=assessment.distance_mm if assessment.distance_mm else 8190)
 
-        if now - self._last_climate_at >= self.settings.climate_interval_s:
+        if self._last_climate_at is None or now - self._last_climate_at >= self.settings.climate_interval_s:
             self._last_climate_at = now
             temperature, humidity = self.climate.read()
             self.link.publish_reading(temperature_c=temperature, humidity_pct=humidity)
