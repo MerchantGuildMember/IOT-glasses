@@ -16,14 +16,16 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Settings, load_settings
+from .crypto import Encryptor
 from .db import Database
 from .passwords import DUMMY_HASH, verify_password
+from .storage import CaptureStore
 from .llm import describe_image
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -32,12 +34,13 @@ ALLOWED_TYPES = {"image/jpeg", "image/png"}
 
 def create_app(settings: Settings) -> FastAPI:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    latest_image = settings.data_dir / "latest.jpg"
     db = Database(settings.database_path)
+    store = CaptureStore(db, Encryptor(settings.data_encryption_key), settings.data_dir)
 
     app = FastAPI(title="Smart Glasses", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.db = db
+    app.state.store = store
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.session_secret,
@@ -48,12 +51,14 @@ def create_app(settings: Settings) -> FastAPI:
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
     templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
-    # One device for now, so the live status lives in memory.
+    # Live status of the capture in progress (so the dashboard can show the LLM
+    # typing). Finished captures are saved, encrypted, in the database.
+    latest = store.latest()
     state = {
-        "status": "Waiting for a photo",
-        "description": "",
-        "image_version": 0,
-        "updated_at": None,
+        "status": latest.status if latest else "Waiting for a photo",
+        "description": latest.description if latest else "",
+        "image_version": latest.id if latest else 0,
+        "updated_at": latest.created_at if latest else None,
     }
     app.state.live = state
 
@@ -117,9 +122,21 @@ def create_app(settings: Settings) -> FastAPI:
     async def get_image(request: Request):
         if not is_logged_in(request):
             raise HTTPException(status_code=401, detail="Login required")
-        if not latest_image.exists():
+        latest = store.latest()
+        loaded = store.load_image(latest.id) if latest else None
+        if loaded is None:
             raise HTTPException(status_code=404, detail="No image yet")
-        return FileResponse(latest_image, headers={"Cache-Control": "no-store"})
+        image_bytes, media_type = loaded
+        return Response(image_bytes, media_type=media_type, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/captures")
+    async def list_captures(request: Request):
+        if not is_logged_in(request):
+            raise HTTPException(status_code=401, detail="Login required")
+        return [
+            {"id": c.id, "created_at": c.created_at, "status": c.status, "description": c.description}
+            for c in store.recent(20)
+        ]
 
     # ---------- Device API (device token required) ----------
 
@@ -133,12 +150,13 @@ def create_app(settings: Settings) -> FastAPI:
         if len(image_bytes) > settings.max_image_bytes:
             raise HTTPException(status_code=413, detail="Image too large")
 
-        latest_image.write_bytes(image_bytes)
-        state["image_version"] += 1
+        capture_id = store.save("glasses-01", image_bytes, image.content_type, "Received")
+        state["image_version"] = capture_id
         state["description"] = ""
 
         if settings.llm_backend == "none":
             set_status("Image received (LLM not connected yet)")
+            store.set_result(capture_id, state["status"])
             return {"description": ""}
 
         set_status("Sending to LLM...")
@@ -152,10 +170,12 @@ def create_app(settings: Settings) -> FastAPI:
             description = await describe_image(settings.llm_backend, image_bytes, image.content_type, on_text)
         except Exception as exc:  # show the problem on the dashboard instead of crashing
             set_status("LLM error, see server log")
+            store.set_result(capture_id, state["status"])
             raise HTTPException(status_code=502, detail="LLM request failed") from exc
 
         state["description"] = description
         set_status("Done")
+        store.set_result(capture_id, "Done", description)
         return {"description": description}
 
     return app
