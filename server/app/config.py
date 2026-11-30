@@ -9,7 +9,8 @@ Why a separate module?
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -23,6 +24,10 @@ MIN_SECRET_LENGTH = 32
 PLACEHOLDER_VALUES = {"", "change-me", "changeme", "password", "secret"}
 
 VALID_LLM_BACKENDS = {"none", "local", "claude"}
+
+# MQTT topics are built from the device id, so it must not contain / + or #
+# (the MQTT wildcard characters) or it could reach other devices' topics.
+DEVICE_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 
 class SettingsError(RuntimeError):
@@ -41,6 +46,16 @@ class Settings:
     max_image_bytes: int = 5 * 1024 * 1024
     login_max_attempts: int = 5
     login_lockout_seconds: int = 300
+    # Which glasses this server looks after. Also its MQTT username, so the
+    # broker's ACL can tie each device to its own topics.
+    device_id: str = "glasses-01"
+    # MQTT broker. Empty host = pub-sub turned off (used by tests).
+    mqtt_host: str = ""
+    mqtt_port: int = 8883
+    mqtt_username: str = ""
+    mqtt_password: str = field(default="", repr=False)
+    mqtt_ca_file: str = ""
+    mqtt_tls: bool = True
 
     def __repr__(self) -> str:  # never print secrets in logs or tracebacks
         return f"Settings(database_path={self.database_path}, llm_backend={self.llm_backend!r}, https_only={self.https_only})"
@@ -89,6 +104,10 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         raise SettingsError(f"LLM_BACKEND must be one of {sorted(VALID_LLM_BACKENDS)}, got {llm_backend!r}")
 
     data_dir = Path(env.get("DATA_DIR") or SERVER_DIR / "data")
+    device_id = env.get("DEVICE_ID", "glasses-01").strip() or "glasses-01"
+    if not DEVICE_ID_PATTERN.fullmatch(device_id):
+        raise SettingsError("DEVICE_ID may only use letters, digits, - and _ (it becomes part of MQTT topics).")
+    mqtt_host = env.get("MQTT_HOST", "").strip()
 
     return Settings(
         session_secret=_require_secret(env, "SESSION_SECRET"),
@@ -101,6 +120,13 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         max_image_bytes=_int(env, "MAX_IMAGE_BYTES", 5 * 1024 * 1024),
         login_max_attempts=_int(env, "LOGIN_MAX_ATTEMPTS", 5),
         login_lockout_seconds=_int(env, "LOGIN_LOCKOUT_SECONDS", 300),
+        device_id=device_id,
+        mqtt_host=mqtt_host,
+        mqtt_port=_int(env, "MQTT_PORT", 8883),
+        mqtt_username=env.get("MQTT_USERNAME", "").strip(),
+        mqtt_password=_require_mqtt_password(env) if mqtt_host else "",
+        mqtt_ca_file=env.get("MQTT_CA_FILE", "").strip(),
+        mqtt_tls=_bool(env, "MQTT_TLS", True),
     )
 
 
@@ -119,3 +145,12 @@ def _require_fernet_key(env: dict[str, str]) -> str:
     except (ValueError, TypeError) as exc:
         raise SettingsError("DATA_ENCRYPTION_KEY is not a valid Fernet key (44 characters, URL-safe base64).") from exc
     return key
+
+
+def _require_mqtt_password(env: dict[str, str]) -> str:
+    if not env.get("MQTT_USERNAME", "").strip():
+        raise SettingsError("MQTT_HOST is set, so MQTT_USERNAME must be set too (the broker refuses anonymous clients).")
+    password = env.get("MQTT_PASSWORD", "")
+    if password.lower() in PLACEHOLDER_VALUES or len(password) < 16:
+        raise SettingsError("MQTT_PASSWORD must be set (16+ characters).")
+    return password
