@@ -35,22 +35,20 @@ sudo ufw allow OpenSSH && sudo ufw allow 80,443,8883/tcp && sudo ufw enable
 
 ## 3. HTTPS certificate
 
-Get the first certificate with Nginx stopped (certbot briefly runs its own
-web server on port 80). Later renewals use the webroot in our Nginx config.
+Certbot briefly runs its own web server on port 80, so Nginx is stopped
+for a few seconds. The hooks are saved, so automatic renewals do the same.
 
 ```bash
-sudo mkdir -p /var/www/certbot
-sudo systemctl stop nginx
-sudo certbot certonly --standalone -d glasses.example.com
-sudo systemctl start nginx
-# switch renewals to the webroot so they work while Nginx runs:
-sudo sed -i 's/^authenticator = standalone/authenticator = webroot\nwebroot_path = \/var\/www\/certbot/' /etc/letsencrypt/renewal/glasses.example.com.conf
+sudo certbot certonly --standalone -d glasses.example.com \
+  --pre-hook "systemctl stop nginx" --post-hook "systemctl start nginx"
+sudo certbot renew --dry-run      # checks that renewal will work
 ```
 
 ## 4. App
 
 ```bash
-sudo useradd --system --create-home --home-dir /opt/iot-glasses --shell /usr/sbin/nologin glasses
+sudo useradd --system --no-create-home --home-dir /opt/iot-glasses --shell /usr/sbin/nologin glasses
+sudo mkdir /opt/iot-glasses && sudo chown glasses:glasses /opt/iot-glasses
 sudo -u glasses git clone https://github.com/MerchantGuildMember/IOT-glasses /opt/iot-glasses   # or copy the files
 cd /opt/iot-glasses/server
 sudo -u glasses python3 -m venv .venv
