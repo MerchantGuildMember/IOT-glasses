@@ -13,23 +13,31 @@ from __future__ import annotations
 
 import secrets
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.middleware.sessions import SessionMiddleware
 
 from .config import Settings, load_settings
 from .crypto import Encryptor
 from .db import Database
 from .passwords import DUMMY_HASH, verify_password
+from .pubsub import MqttBridge
 from .security import LoginRateLimiter, SecurityHeadersMiddleware, csrf_ok, get_csrf_token, sniff_image_type
 from .storage import CaptureStore
 from .llm import describe_image
 
 BASE_DIR = Path(__file__).resolve().parent
+
+
+class SayRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=300)
 ALLOWED_TYPES = {"image/jpeg", "image/png"}
 
 
@@ -38,7 +46,29 @@ def create_app(settings: Settings) -> FastAPI:
     db = Database(settings.database_path)
     store = CaptureStore(db, Encryptor(settings.data_encryption_key), settings.data_dir)
 
-    app = FastAPI(title="Smart Glasses", docs_url=None, redoc_url=None, openapi_url=None)
+    # Live status of the capture in progress (so the dashboard can show the LLM
+    # typing), plus the latest pub-sub data. Finished captures are saved,
+    # encrypted, in the database.
+    latest = store.latest()
+    state = {
+        "status": latest.status if latest else "Waiting for a photo",
+        "description": latest.description if latest else "",
+        "image_version": latest.id if latest else 0,
+        "updated_at": latest.created_at if latest else None,
+        "device": "unknown",
+        "readings": {},
+        "alert": None,
+    }
+    bridge = MqttBridge(settings, db, state)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        bridge.start()
+        yield
+        bridge.stop()
+
+    app = FastAPI(title="Smart Glasses", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.bridge = bridge
     app.state.settings = settings
     app.state.db = db
     app.state.store = store
@@ -55,15 +85,6 @@ def create_app(settings: Settings) -> FastAPI:
     limiter = LoginRateLimiter(settings.login_max_attempts, settings.login_lockout_seconds)
     app.state.limiter = limiter
 
-    # Live status of the capture in progress (so the dashboard can show the LLM
-    # typing). Finished captures are saved, encrypted, in the database.
-    latest = store.latest()
-    state = {
-        "status": latest.status if latest else "Waiting for a photo",
-        "description": latest.description if latest else "",
-        "image_version": latest.id if latest else 0,
-        "updated_at": latest.created_at if latest else None,
-    }
     app.state.live = state
 
     def set_status(status: str) -> None:
@@ -162,6 +183,50 @@ def create_app(settings: Settings) -> FastAPI:
             for c in store.recent(20)
         ]
 
+    @app.get("/api/readings")
+    async def get_readings(request: Request, kind: str = "distance_mm", limit: int = 60):
+        if not is_logged_in(request):
+            raise HTTPException(status_code=401, detail="Login required")
+        if kind not in {"distance_mm", "temperature_c", "humidity_pct"}:
+            raise HTTPException(status_code=400, detail="Unknown reading kind")
+        rows = db.recent_readings(kind, max(1, min(limit, 500)))
+        return [{"value": r["value"], "ts": r["created_at"]} for r in rows]
+
+    @app.get("/api/alerts")
+    async def get_alerts(request: Request):
+        if not is_logged_in(request):
+            raise HTTPException(status_code=401, detail="Login required")
+        return [
+            {"level": r["level"], "distance_mm": r["distance_mm"], "ttc_s": r["time_to_collision_s"], "ts": r["created_at"]}
+            for r in db.recent_alerts(20)
+        ]
+
+    # ---------- Commands to the glasses over pub-sub (login + CSRF) ----------
+
+    def require_carer_post(request: Request) -> None:
+        if not is_logged_in(request):
+            raise HTTPException(status_code=401, detail="Login required")
+        if not csrf_ok(request, request.headers.get("X-CSRF-Token")):
+            raise HTTPException(status_code=403, detail="Bad CSRF token")
+
+    @app.post("/api/commands/say")
+    async def command_say(request: Request):
+        require_carer_post(request)  # check login first, before even reading the body
+        try:
+            body = SayRequest.model_validate_json(await request.body())
+        except ValidationError:
+            raise HTTPException(status_code=422, detail="Send {\"text\": \"...\"} with 1-300 characters")
+        if not bridge.send_say(body.text):
+            raise HTTPException(status_code=503, detail="Pub-sub is not connected")
+        return {"sent": True}
+
+    @app.post("/api/commands/capture")
+    async def command_capture(request: Request):
+        require_carer_post(request)
+        if not bridge.send_capture():
+            raise HTTPException(status_code=503, detail="Pub-sub is not connected")
+        return {"sent": True}
+
     # ---------- Device API (device token required) ----------
 
     @app.post("/api/capture")
@@ -178,7 +243,7 @@ def create_app(settings: Settings) -> FastAPI:
         if sniff_image_type(image_bytes) != image.content_type:
             raise HTTPException(status_code=415, detail="File content is not the image type it claims to be")
 
-        capture_id = store.save("glasses-01", image_bytes, image.content_type, "Received")
+        capture_id = store.save(settings.device_id, image_bytes, image.content_type, "Received")
         state["image_version"] = capture_id
         state["description"] = ""
 
