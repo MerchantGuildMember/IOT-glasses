@@ -1,0 +1,17 @@
+# Mosquitto access control list (ACL).
+# Default is deny: a user can only do what is listed here.
+# %u is replaced by the username, so each Pi (username = its DEVICE_ID)
+# only gets its own glasses/<its id>/... topics.
+
+# --- Every glasses device ---
+pattern write glasses/%u/readings
+pattern write glasses/%u/alerts
+pattern write glasses/%u/status
+pattern read  glasses/%u/commands
+
+# --- The FastAPI server ---
+user server
+topic read  glasses/+/readings
+topic read  glasses/+/alerts
+topic read  glasses/+/status
+topic write glasses/+/commands

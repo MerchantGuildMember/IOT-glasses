@@ -90,3 +90,19 @@ main {
 }
 .login button { background: var(--accent); color: #0b0d12; border: none; font-weight: 600; cursor: pointer; }
 .error { color: var(--bad); }
+header form.logout { display: flex; gap: 10px; align-items: center; margin: 0; }
+header form.logout span { color: var(--muted); }
+header form.logout button { background: none; border: 1px solid var(--border); color: var(--muted); padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+.muted { color: var(--muted); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.facts .label { display: block; font-size: 12px; color: var(--muted); }
+.facts .ok { color: var(--ok); }
+.facts .bad { color: var(--bad); }
+.level.clear { color: var(--ok); }
+.level.caution { color: var(--busy); }
+.level.danger { color: var(--bad); font-weight: 700; }
+#distanceChart { width: 100%; height: 140px; background: var(--bg); border-radius: 6px; }
+.say { display: flex; gap: 8px; flex-wrap: wrap; }
+.say input { flex: 1 1 220px; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; }
+.say button { padding: 10px 14px; border-radius: 6px; border: none; background: var(--accent); color: #0b0d12; font-weight: 600; cursor: pointer; }
+.say button[type="button"] { background: none; border: 1px solid var(--border); color: var(--text); }
