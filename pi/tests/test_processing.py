@@ -35,6 +35,15 @@ def test_out_of_range_clears_old_obstacle():
     assert f.add(8190) is None
 
 
+def test_reading_beyond_range_clears_old_obstacle():
+    # Regression: walking away gave 2500+ readings, which were rejected but
+    # did not clear the window, so the old 900 mm obstacle stayed forever.
+    f = DistanceFilter()
+    for raw in [900, 900, 900]:
+        f.add(raw)
+    assert f.add(2500) is None
+
+
 def test_failed_read_keeps_last_good_value():
     f = DistanceFilter()
     f.add(600)
