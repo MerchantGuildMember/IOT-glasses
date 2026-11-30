@@ -1,0 +1,19 @@
+# Starts the glasses program when the Pi boots (no keyboard needed).
+# Install on the Pi: sudo cp glasses-pi.service /etc/systemd/system/
+#                    sudo systemctl enable --now glasses-pi
+# Check it:          journalctl -u glasses-pi -f
+[Unit]
+Description=Smart Glasses on the Raspberry Pi
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+User=sokol
+WorkingDirectory=/home/sokol/IOT-glasses/pi
+ExecStart=/home/sokol/IOT-glasses/pi/.venv/bin/python -m glasses
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
