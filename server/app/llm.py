@@ -23,8 +23,10 @@ SYSTEM_PROMPT = (
 USER_PROMPT = "What is in front of me?"
 
 
-async def describe_image(image_bytes: bytes, media_type: str, on_text: Callable[[str], None]) -> str:
-    backend = os.getenv("LLM_BACKEND", "local").lower()
+async def describe_image(
+    backend: str, image_bytes: bytes, media_type: str, on_text: Callable[[str], None]
+) -> str:
+    """The backend comes from Settings, so the server and .env.example agree on the default ("none")."""
     if backend == "claude":
         return await _describe_with_claude(image_bytes, media_type, on_text)
     if backend == "local":

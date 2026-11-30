@@ -133,7 +133,7 @@ def create_app(settings: Settings) -> FastAPI:
             state["description"] += chunk
 
         try:
-            description = await describe_image(image_bytes, image.content_type, on_text)
+            description = await describe_image(settings.llm_backend, image_bytes, image.content_type, on_text)
         except Exception as exc:  # show the problem on the dashboard instead of crashing
             set_status("LLM error, see server log")
             raise HTTPException(status_code=502, detail="LLM request failed") from exc
