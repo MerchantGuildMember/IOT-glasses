@@ -1,8 +1,9 @@
 # IOT-glasses: Smart Glasses for visually impaired users
 
 Press a button, and the glasses take a photo of what is in front of you. An LLM turns the photo into a short description, and a speaker reads it out loud.
-A carer can log in to a web dashboard to see the latest image, what the LLM said, and readings from the glasses' sensors.
-Stretch goal: use distance (time-of-flight) sensors to warn about nearby obstacles and predict collisions.
+A distance (time-of-flight) sensor warns about obstacles and predicts collisions, worked out on the Pi itself.
+A carer can log in to a web dashboard to see the latest image, what the LLM said, live sensor readings and alerts,
+and can send a spoken message to the wearer. The Pi and the server talk through an MQTT broker (Mosquitto) over TLS.
 
 DkIT Software Development, IoT I-CA. Platform: **Raspberry Pi 4**.
 
@@ -10,9 +11,11 @@ DkIT Software Development, IoT I-CA. Platform: **Raspberry Pi 4**.
 
 | Folder | What's in it |
 |---|---|
-| `server/` | FastAPI web app: login, dashboard, and the `/api/capture` endpoint the Pi calls |
-| `pi/` | Scripts that run on the Raspberry Pi, plus [WIRING.md](pi/WIRING.md) |
-| `docs/` | [Architecture](docs/architecture.md) |
+| `server/` | FastAPI web app: login, dashboard, MQTT bridge, encrypted storage, and the `/api/capture` endpoint the Pi calls |
+| `pi/glasses/` | The program that runs on the glasses (`python -m glasses`) |
+| `pi/*.py` | Small scripts to test each piece of hardware on its own, plus [WIRING.md](pi/WIRING.md) |
+| `deploy/` | Nginx, Mosquitto and systemd configs for AWS |
+| `docs/` | [Architecture](docs/architecture.md), [Security](docs/security.md), [Deploying to AWS](docs/DEPLOY.md) |
 
 ## Run the server (on your PC)
 
@@ -21,11 +24,22 @@ cd server
 python -m venv .venv
 .venv\Scripts\activate          # Windows  (Linux/Mac: source .venv/bin/activate)
 pip install -r requirements.txt
-copy .env.example .env          # then fill it in (Linux/Mac: cp)
+copy .env.example .env          # then fill in the secrets (Linux/Mac: cp)
+python -m app.manage add-user carer     # create a dashboard login (hidden password prompt)
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Open http://localhost:8000 and log in with the username and password from `.env`.
+Open http://localhost:8000 and log in with that user. Leave `MQTT_HOST` empty to run without the broker.
+
+## Tests (no hardware needed)
+
+```bash
+cd server && pip install -r requirements-dev.txt && pytest      # 80 tests
+cd pi && pip install pytest python-dotenv && pytest             # 54 tests
+```
+
+The Pi code talks to hardware through small interfaces with fake versions, so
+`python -m glasses --fake` runs the whole glasses program on a laptop.
 
 ### Choosing the LLM
 
@@ -42,11 +56,25 @@ See [pi/WIRING.md](pi/WIRING.md) for wiring and setup. Then:
 python speak.py "Hello"                          # test the speaker
 python distance_alert.py                         # live distance + LED alert
 python dht_monitor.py                            # temperature and humidity
-python capture_and_describe.py --image test.jpg  # full flow with a saved photo
+python -m glasses                                # the full glasses program
+python -m glasses --image test.jpg               # same, with a saved photo instead of a camera
 ```
 
-## Security notes
+## Deploy
 
-- Secrets live in `.env` files, which are git-ignored. Never commit keys.
-- The dashboard and its APIs need a login. The device endpoint needs a secret device token.
+See [docs/DEPLOY.md](docs/DEPLOY.md) for AWS (EC2, custom HTTPS domain, Nginx, Mosquitto).
+
+## Security
+
+Summary (details in [docs/security.md](docs/security.md)):
+
+- Secrets live only in git-ignored `.env` files; the server will not start with missing, example or short secrets.
+- Every dashboard page and API needs a login. Passwords are scrypt-hashed; logins are rate-limited and CSRF-protected.
+- The device endpoint needs a secret device token; uploads are size- and type-checked.
+- Photos and descriptions are encrypted at rest (Fernet); the EBS disk is encrypted too.
+- HTTPS everywhere (Nginx, TLS 1.2+), MQTT over TLS with per-device logins and topic ACLs.
 - The interactive API docs (`/docs`) are turned off.
+
+## AI use
+
+AI was used in this project (allowed under the module's Open Use policy). See [AI_Chat_Log.md](AI_Chat_Log.md).
