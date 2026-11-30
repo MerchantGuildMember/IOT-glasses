@@ -34,8 +34,8 @@ Open http://localhost:8000 and log in with that user. Leave `MQTT_HOST` empty to
 ## Tests (no hardware needed)
 
 ```bash
-cd server && pip install -r requirements-dev.txt && pytest      # 80 tests
-cd pi && pip install pytest python-dotenv && pytest             # 54 tests
+cd server && pip install -r requirements-dev.txt && pytest      # 79 tests
+cd pi && pip install pytest python-dotenv && pytest             # 53 tests
 ```
 
 The Pi code talks to hardware through small interfaces with fake versions, so

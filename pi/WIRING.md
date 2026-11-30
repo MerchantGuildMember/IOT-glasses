@@ -69,7 +69,7 @@ The OV2640/OV5640 boards with a flat cable are built for ESP32 or Arduino, so th
 Options:
 - a Raspberry Pi Camera Module (v2 or v3), which `rpicam-still` picks up
 - any USB webcam (`sudo apt install fswebcam`)
-- for the demo: `python capture_and_describe.py --image some_photo.jpg`
+- for the demo: `python -m glasses --image some_photo.jpg`
 
 ## Software setup on the Pi (once)
 
