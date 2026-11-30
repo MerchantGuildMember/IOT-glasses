@@ -25,7 +25,7 @@ from .config import Settings, load_settings
 from .crypto import Encryptor
 from .db import Database
 from .passwords import DUMMY_HASH, verify_password
-from .security import LoginRateLimiter, SecurityHeadersMiddleware, csrf_ok, get_csrf_token
+from .security import LoginRateLimiter, SecurityHeadersMiddleware, csrf_ok, get_csrf_token, sniff_image_type
 from .storage import CaptureStore
 from .llm import describe_image
 
@@ -170,9 +170,13 @@ def create_app(settings: Settings) -> FastAPI:
             raise HTTPException(status_code=401, detail="Bad device token")
         if image.content_type not in ALLOWED_TYPES:
             raise HTTPException(status_code=415, detail="Send a JPEG or PNG")
-        image_bytes = await image.read()
+        # Read one byte past the limit: enough to know it is too big, without
+        # loading a huge upload into memory.
+        image_bytes = await image.read(settings.max_image_bytes + 1)
         if len(image_bytes) > settings.max_image_bytes:
             raise HTTPException(status_code=413, detail="Image too large")
+        if sniff_image_type(image_bytes) != image.content_type:
+            raise HTTPException(status_code=415, detail="File content is not the image type it claims to be")
 
         capture_id = store.save("glasses-01", image_bytes, image.content_type, "Received")
         state["image_version"] = capture_id
