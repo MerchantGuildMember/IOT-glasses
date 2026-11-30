@@ -31,6 +31,8 @@ class SettingsError(RuntimeError):
 
 @dataclass(frozen=True)
 class Settings:
+    dashboard_user: str
+    dashboard_password: str
     session_secret: str
     device_token: str
     data_encryption_key: str
@@ -90,7 +92,16 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
 
     data_dir = Path(env.get("DATA_DIR") or SERVER_DIR / "data")
 
+    dashboard_user = env.get("DASHBOARD_USER", "").strip()
+    if not dashboard_user:
+        raise SettingsError("DASHBOARD_USER is not set.")
+    dashboard_password = env.get("DASHBOARD_PASSWORD", "")
+    if dashboard_password.lower() in PLACEHOLDER_VALUES or len(dashboard_password) < 12:
+        raise SettingsError("DASHBOARD_PASSWORD must be set to a real password of 12+ characters.")
+
     return Settings(
+        dashboard_user=dashboard_user,
+        dashboard_password=dashboard_password,
         session_secret=_require_secret(env, "SESSION_SECRET"),
         device_token=_require_secret(env, "DEVICE_TOKEN"),
         data_encryption_key=env.get("DATA_ENCRYPTION_KEY", "").strip(),
