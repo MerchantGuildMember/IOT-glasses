@@ -9,7 +9,11 @@
 <body>
   <header>
     <h1>Smart Glasses</h1>
-    <span>{{ user }} · <a href="/logout">Log out</a></span>
+    <form method="post" action="/logout" class="logout">
+      <span>{{ user }}</span>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit">Log out</button>
+    </form>
   </header>
   <main>
     <section class="panel">
