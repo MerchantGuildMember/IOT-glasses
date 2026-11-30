@@ -46,8 +46,9 @@ class DistanceFilter:
         """Add one raw reading. Returns the smoothed distance, or None if nothing is in range."""
         if self.accept(raw_mm):
             self._samples.append(int(raw_mm))
-        elif raw_mm in OUT_OF_RANGE_CODES:
-            # Nothing ahead: forget old samples so a stale obstacle does not linger.
+        elif raw_mm is not None and (raw_mm in OUT_OF_RANGE_CODES or raw_mm > MAX_VALID_MM):
+            # Nothing near (8190 code, or further than the sensor is rated for):
+            # forget old samples so a stale obstacle does not linger.
             self._samples.clear()
         if not self._samples:
             return None
