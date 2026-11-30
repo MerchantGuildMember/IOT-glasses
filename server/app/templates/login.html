@@ -10,8 +10,9 @@
   <form class="login panel" method="post" action="/login">
     <h1>Smart Glasses</h1>
     {% if error %}<p class="error">{{ error }}</p>{% endif %}
-    <input name="username" placeholder="Username" autocomplete="username" required>
-    <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input name="username" maxlength="64" placeholder="Username" autocomplete="username" required>
+    <input name="password" type="password" placeholder="Password" maxlength="256" autocomplete="current-password" required>
     <button type="submit">Log in</button>
   </form>
 </body>

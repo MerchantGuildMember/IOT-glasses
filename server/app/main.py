@@ -25,6 +25,7 @@ from .config import Settings, load_settings
 from .crypto import Encryptor
 from .db import Database
 from .passwords import DUMMY_HASH, verify_password
+from .security import LoginRateLimiter, SecurityHeadersMiddleware, csrf_ok, get_csrf_token, sniff_image_type
 from .storage import CaptureStore
 from .llm import describe_image
 
@@ -48,8 +49,11 @@ def create_app(settings: Settings) -> FastAPI:
         https_only=settings.https_only,
         max_age=8 * 3600,
     )
+    app.add_middleware(SecurityHeadersMiddleware, https_only=settings.https_only)
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
     templates = Jinja2Templates(directory=BASE_DIR / "templates")
+    limiter = LoginRateLimiter(settings.login_max_attempts, settings.login_lockout_seconds)
+    app.state.limiter = limiter
 
     # Live status of the capture in progress (so the dashboard can show the LLM
     # typing). Finished captures are saved, encrypted, in the database.
@@ -78,28 +82,46 @@ def create_app(settings: Settings) -> FastAPI:
 
     # ---------- Login ----------
 
+    def login_form(request: Request, error: str | None, status_code: int = 200):
+        return templates.TemplateResponse(
+            request, "login.html", {"error": error, "csrf_token": get_csrf_token(request)}, status_code=status_code
+        )
+
     @app.get("/login", response_class=HTMLResponse)
     async def login_page(request: Request):
-        return templates.TemplateResponse(request, "login.html", {"error": None})
+        return login_form(request, None)
 
     @app.post("/login")
     async def login(request: Request):
         form = await request.form()
+        if not csrf_ok(request, form.get("csrf_token")):
+            return login_form(request, "Your session expired, please try again", status_code=400)
+
         username = str(form.get("username", ""))[:64]
         password = str(form.get("password", ""))[:256]
+        client_ip = request.client.host if request.client else "unknown"
+        if limiter.is_locked(client_ip, username):
+            return login_form(request, "Too many failed attempts. Wait a few minutes and try again.", 429)
+
         stored = db.get_password_hash(username)
         # Unknown user: still check against a dummy hash so the response takes the same time.
         password_ok = verify_password(password, stored or DUMMY_HASH)
         if stored is not None and password_ok:
+            limiter.reset(client_ip, username)
             request.session.clear()  # fresh session on login (stops session fixation)
             request.session["user"] = username
+            get_csrf_token(request)
             return RedirectResponse("/", status_code=303)
-        return templates.TemplateResponse(
-            request, "login.html", {"error": "Wrong username or password"}, status_code=401
-        )
 
-    @app.get("/logout")
+        limiter.record_failure(client_ip, username)
+        # Same message for "no such user" and "wrong password", so usernames cannot be discovered.
+        return login_form(request, "Wrong username or password", status_code=401)
+
+    @app.post("/logout")
     async def logout(request: Request):
+        form = await request.form()
+        if not csrf_ok(request, form.get("csrf_token")):
+            raise HTTPException(status_code=400, detail="Bad CSRF token")
         request.session.clear()
         return RedirectResponse("/login", status_code=303)
 
@@ -110,7 +132,9 @@ def create_app(settings: Settings) -> FastAPI:
         user = current_user(request)
         if user is None:
             return RedirectResponse("/login", status_code=303)
-        return templates.TemplateResponse(request, "index.html", {"user": user})
+        return templates.TemplateResponse(
+            request, "index.html", {"user": user, "csrf_token": get_csrf_token(request)}
+        )
 
     @app.get("/api/state")
     async def get_state(request: Request):
@@ -146,9 +170,13 @@ def create_app(settings: Settings) -> FastAPI:
             raise HTTPException(status_code=401, detail="Bad device token")
         if image.content_type not in ALLOWED_TYPES:
             raise HTTPException(status_code=415, detail="Send a JPEG or PNG")
-        image_bytes = await image.read()
+        # Read one byte past the limit: enough to know it is too big, without
+        # loading a huge upload into memory.
+        image_bytes = await image.read(settings.max_image_bytes + 1)
         if len(image_bytes) > settings.max_image_bytes:
             raise HTTPException(status_code=413, detail="Image too large")
+        if sniff_image_type(image_bytes) != image.content_type:
+            raise HTTPException(status_code=415, detail="File content is not the image type it claims to be")
 
         capture_id = store.save("glasses-01", image_bytes, image.content_type, "Received")
         state["image_version"] = capture_id

@@ -90,3 +90,6 @@ main {
 }
 .login button { background: var(--accent); color: #0b0d12; border: none; font-weight: 600; cursor: pointer; }
 .error { color: var(--bad); }
+header form.logout { display: flex; gap: 10px; align-items: center; margin: 0; }
+header form.logout span { color: var(--muted); }
+header form.logout button { background: none; border: 1px solid var(--border); color: var(--muted); padding: 4px 10px; border-radius: 6px; cursor: pointer; }
