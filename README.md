@@ -14,7 +14,7 @@ DkIT Software Development, IoT I-CA. Platform: **Raspberry Pi 4**.
 | `server/` | FastAPI web app: login, dashboard, MQTT bridge, encrypted storage, and the `/api/capture` endpoint the Pi calls |
 | `pi/glasses/` | The program that runs on the glasses (`python -m glasses`) |
 | `pi/*.py` | Small scripts to test each piece of hardware on its own, plus [WIRING.md](pi/WIRING.md) |
-| `deploy/` | Nginx, Mosquitto and systemd configs for AWS |
+| `docker-compose.yml`, `deploy/` | The cloud side: nginx, app and Mosquitto containers and their configs (plus a systemd unit to start the Pi program at boot) |
 | `docs/` | [Architecture](docs/architecture.md), [Security](docs/security.md), [Deploying to AWS](docs/DEPLOY.md) |
 
 ## Run the server (on your PC)
@@ -64,7 +64,7 @@ python -m glasses --image test.jpg               # same, with a saved photo inst
 
 ## Deploy
 
-See [docs/DEPLOY.md](docs/DEPLOY.md) for AWS (EC2, custom HTTPS domain, Nginx, Mosquitto).
+See [docs/DEPLOY.md](docs/DEPLOY.md) for AWS: one EC2 instance running nginx, the app and Mosquitto with Docker Compose, on a custom HTTPS domain.
 
 ## Security
 
@@ -74,6 +74,7 @@ Summary (details in [docs/security.md](docs/security.md)):
 - Every dashboard page and API needs a login. Passwords are scrypt-hashed; logins are rate-limited and CSRF-protected.
 - The device endpoint needs a secret device token; uploads are size- and type-checked.
 - Photos and descriptions are encrypted at rest (Fernet); the EBS disk is encrypted too.
+- The app container runs as a non-root user on a private network with no published port; only nginx and Mosquitto face the internet.
 - HTTPS everywhere (Nginx, TLS 1.2+), MQTT over TLS with per-device logins and topic ACLs.
 - The interactive API docs (`/docs`) are turned off.
 
