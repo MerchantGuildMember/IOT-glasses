@@ -34,7 +34,7 @@ Open http://localhost:8000 and log in with that user. Leave `MQTT_HOST` empty to
 ## Tests (no hardware needed)
 
 ```bash
-cd server && pip install -r requirements-dev.txt && pytest      # 79 tests
+cd server && pip install -r requirements-dev.txt && pytest      # 83 tests
 cd pi && pip install pytest python-dotenv && pytest             # 53 tests
 ```
 
@@ -43,10 +43,12 @@ The Pi code talks to hardware through small interfaces with fake versions, so
 
 ### Choosing the LLM
 
-- **None (image only):** set `LLM_BACKEND=none`. The Pi's photo shows up on the dashboard, and no description is generated.
+- **Claude API (default):** `LLM_BACKEND=claude`. Put your key in `ANTHROPIC_API_KEY` in `server/.env`
+  (create one at https://console.anthropic.com). You pay per photo. `CLAUDE_MODEL` defaults to
+  `claude-opus-5-5`; `claude-haiku-5-5` is much cheaper. The server refuses to start without the key.
 - **Free, local:** install a vision model in LM Studio (for example Gemma 3 4B or Qwen2.5-VL 7B), then start its local server (Developer tab → Start server).
   Set `LLM_BACKEND=local` and `LOCAL_LLM_MODEL` to the model name LM Studio shows.
-- **Claude API:** set `LLM_BACKEND=claude` and `ANTHROPIC_API_KEY`. You pay per photo. `CLAUDE_MODEL` defaults to `claude-opus-5-5`; `claude-haiku-5-5` is much cheaper.
+- **None (image only):** set `LLM_BACKEND=none`. The Pi's photo shows up on the dashboard, and no description is generated.
 
 ## Run on the Pi
 

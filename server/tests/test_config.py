@@ -35,13 +35,34 @@ def test_unknown_llm_backend_is_rejected(env):
         load_settings(env)
 
 
-def test_llm_backend_defaults_to_none(env):
+def test_llm_backend_defaults_to_claude(env):
     del env["LLM_BACKEND"]
-    assert load_settings(env).llm_backend == "none"
+    env["ANTHROPIC_API_KEY"] = "sk-ant-test-key"
+    settings = load_settings(env)
+    assert settings.llm_backend == "claude"
+    assert settings.anthropic_api_key == "sk-ant-test-key"
+    assert settings.claude_model == "claude-opus-5-5"
+
+
+@pytest.mark.parametrize("value", [None, "", "change-me"])
+def test_claude_backend_needs_an_api_key(env, value):
+    env["LLM_BACKEND"] = "claude"
+    if value is not None:
+        env["ANTHROPIC_API_KEY"] = value
+    with pytest.raises(SettingsError, match="ANTHROPIC_API_KEY"):
+        load_settings(env)
+
+
+def test_other_backends_do_not_need_an_api_key(env):
+    env["LLM_BACKEND"] = "local"
+    assert load_settings(env).anthropic_api_key == ""
 
 
 def test_repr_hides_secrets(env):
+    env["LLM_BACKEND"] = "claude"
+    env["ANTHROPIC_API_KEY"] = "sk-ant-test-key"
     text = repr(load_settings(env))
+    assert "sk-ant-test-key" not in text
     assert env["DEVICE_TOKEN"] not in text
     assert env["SESSION_SECRET"] not in text
     assert env["DATA_ENCRYPTION_KEY"] not in text
