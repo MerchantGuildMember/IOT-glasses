@@ -7,7 +7,26 @@ Tool: Claude (Anthropic), used through Claude Code with access to this repositor
 
 ## Earlier sessions
 
-_Add the entries from the earlier check-up log here (date, what I asked, what the AI produced, what I changed)._
+### 11 November 2026 (before checkpoint 2)
+
+**What I asked for.** Check my component list against the smart glasses idea, explain the I-CA brief and
+how my idea fits it, then write a first working version for the checkpoint.
+
+**What the AI produced.**
+- An analysis of my parts for the Pi 4: the OV2640/OV5640 camera boards are made for ESP32/Arduino and
+  will not plug into the Pi's camera port, the two VL53L0X sensors share I2C address 0x29 (XSHUT is needed
+  for the second one), and the AM2302 is the same sensor as the DHT22.
+- A summary of the brief and a plan: a carer dashboard fed by the glasses, photo upload over HTTPS and
+  sensor data over pub-sub.
+- First code: FastAPI login and dashboard with `/api/capture`, an LLM module (LM Studio or Claude API),
+  Pi test scripts (`speak.py`, `distance_alert.py`, `dht_monitor.py`), the first `WIRING.md`, and an
+  image-only mode (`LLM_BACKEND=none`) because I had no paid API key yet.
+- A checkpoint-2 version with SQLite, an MQTT listener and Docker files, plus a setup guide, an explainer
+  page and a quiz. These came as patch files because the AI could not push to GitHub then. I did not apply
+  them as they were; the 30 November session rebuilt those parts in smaller, tested branches.
+
+**What I changed / checked.** Set up the Pi myself (network sharing, clock fix at college) and tried the
+scripts on it.
 
 ## Session: 30 November 2026
 
@@ -48,3 +67,34 @@ Fritzing sketch, record the screencast, fill in the AI usage cover sheet.
 
 **What I learned / can explain.** _Fill in after going through the study guide: e.g. why scrypt and a
 salt, how the MQTT ACL `%u` pattern isolates devices, why obstacle detection runs on the Pi._
+
+## Session: 7 December 2026
+
+**What I asked for.** Get the repository ready to submit: the Claude API as the default LLM (I am paying
+for the API), an architecture diagram and a Fritzing sketch, the repository link in the README, this log,
+and a check for the things that give a mark of zero (leaked secrets, default server configs, endpoints
+without a login, unprotected data). A separate AI session moved the AWS deploy to Docker Compose with
+Nginx and Mosquitto.
+
+**What the AI produced** (each item is its own commit):
+
+| Commit | What it did |
+|---|---|
+| Use the Claude API as the default LLM backend | `LLM_BACKEND` defaults to `claude`; the server will not start without `ANTHROPIC_API_KEY` |
+| Turn on secure-only cookies by default | `HTTPS_ONLY` was off unless set, and was missing from `.env.example`, so a server copied from the example sent the login cookie over plain HTTP |
+| Add a Fritzing sketch of the wiring | `docs/fritzing/smart-glasses.fzz` with the Pi 4, VL53L0X, DHT22, LED + resistor, MAX98357A and speaker |
+| Update the architecture diagram for Docker Compose | Redrawn diagram, also as PNG and SVG |
+| Update the docs for the Docker Compose deploy | README and security write-up describe the containers |
+| Link the repository and submission files in the README | Repository, live site, diagram and sketch links |
+
+**Security check the AI did.** Searched the whole git history (every branch) for API keys, tokens,
+private keys, certificates, `.env` and database files: none were ever committed. Checked that every
+route except `/login` needs a login (the Pi's upload needs the device token), that the Nginx and
+Mosquitto configs replace the defaults, and that data is encrypted in transit (HTTPS, MQTT over TLS)
+and at rest (Fernet, encrypted EBS disk). The only problem found was the cookie setting above.
+
+**How I checked it.** _Fill in, e.g.: ran the server tests (84 pass), opened the Fritzing sketch and
+compared it with my wiring on the Pi, logged in on the live site._
+
+**What I still need to do myself.** Wire and test the hardware against the sketch, put my Claude API key
+in `server/.env` on the server, record the screencast, fill in the cover sheet and the AI usage cover sheet.
