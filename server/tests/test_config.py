@@ -58,6 +58,11 @@ def test_other_backends_do_not_need_an_api_key(env):
     assert load_settings(env).anthropic_api_key == ""
 
 
+def test_secure_cookies_are_on_by_default(env):
+    del env["HTTPS_ONLY"]
+    assert load_settings(env).https_only is True
+
+
 def test_repr_hides_secrets(env):
     env["LLM_BACKEND"] = "claude"
     env["ANTHROPIC_API_KEY"] = "sk-ant-test-key"

@@ -30,6 +30,8 @@ def env(tmp_path):
         "DATA_ENCRYPTION_KEY": Fernet.generate_key().decode(),
         "DATA_DIR": str(tmp_path / "data"),
         "LLM_BACKEND": "none",
+        # The test client talks plain http://testserver, so secure-only cookies would never come back.
+        "HTTPS_ONLY": "0",
     }
 
 

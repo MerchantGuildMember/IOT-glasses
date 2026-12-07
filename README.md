@@ -24,7 +24,7 @@ cd server
 python -m venv .venv
 .venv\Scripts\activate          # Windows  (Linux/Mac: source .venv/bin/activate)
 pip install -r requirements.txt
-copy .env.example .env          # then fill in the secrets (Linux/Mac: cp)
+copy .env.example .env          # then fill in the secrets (Linux/Mac: cp); set HTTPS_ONLY=0 for local http
 python -m app.manage add-user carer     # create a dashboard login (hidden password prompt)
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
@@ -34,7 +34,7 @@ Open http://localhost:8000 and log in with that user. Leave `MQTT_HOST` empty to
 ## Tests (no hardware needed)
 
 ```bash
-cd server && pip install -r requirements-dev.txt && pytest      # 83 tests
+cd server && pip install -r requirements-dev.txt && pytest      # 84 tests
 cd pi && pip install pytest python-dotenv && pytest             # 53 tests
 ```
 

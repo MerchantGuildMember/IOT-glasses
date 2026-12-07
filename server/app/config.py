@@ -44,7 +44,7 @@ class Settings:
     llm_backend: str = "claude"
     anthropic_api_key: str = field(default="", repr=False)
     claude_model: str = "claude-opus-5-5"
-    https_only: bool = False
+    https_only: bool = True
     max_image_bytes: int = 5 * 1024 * 1024
     login_max_attempts: int = 5
     login_lockout_seconds: int = 300
@@ -120,7 +120,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         llm_backend=llm_backend,
         anthropic_api_key=_require_anthropic_key(env) if llm_backend == "claude" else "",
         claude_model=env.get("CLAUDE_MODEL", "").strip() or "claude-opus-5-5",
-        https_only=_bool(env, "HTTPS_ONLY", False),
+        https_only=_bool(env, "HTTPS_ONLY", True),
         max_image_bytes=_int(env, "MAX_IMAGE_BYTES", 5 * 1024 * 1024),
         login_max_attempts=_int(env, "LOGIN_MAX_ATTEMPTS", 5),
         login_lockout_seconds=_int(env, "LOGIN_LOCKOUT_SECONDS", 300),
