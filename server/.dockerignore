@@ -1,0 +1,11 @@
+# Keep secrets, data and dev files out of the image.
+.env
+*.env
+data/
+.venv/
+venv/
+tests/
+__pycache__/
+*.pyc
+pytest.ini
+requirements-dev.txt
