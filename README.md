@@ -7,6 +7,11 @@ and can send a spoken message to the wearer. The Pi and the server talk through 
 
 DkIT Software Development, IoT I-CA. Platform: **Raspberry Pi 4**.
 
+- **Repository:** https://github.com/MerchantGuildMember/IOT-glasses
+- **Live dashboard:** https://glasses.ksander.org (login required)
+- **Architecture diagram:** [docs/architecture.png](docs/architecture.png) (explained in [docs/architecture.md](docs/architecture.md))
+- **Fritzing sketch:** [docs/fritzing/smart-glasses.fzz](docs/fritzing/smart-glasses.fzz) ([breadboard view as an image](docs/fritzing/smart-glasses-breadboard.png))
+
 ## Repo layout
 
 | Folder | What's in it |
@@ -15,7 +20,7 @@ DkIT Software Development, IoT I-CA. Platform: **Raspberry Pi 4**.
 | `pi/glasses/` | The program that runs on the glasses (`python -m glasses`) |
 | `pi/*.py` | Small scripts to test each piece of hardware on its own, plus [WIRING.md](pi/WIRING.md) |
 | `docker-compose.yml`, `deploy/` | The cloud side: nginx, app and Mosquitto containers and their configs (plus a systemd unit to start the Pi program at boot) |
-| `docs/` | [Architecture](docs/architecture.md), [Security](docs/security.md), [Deploying to AWS](docs/DEPLOY.md) |
+| `docs/` | [Architecture](docs/architecture.md), [Security](docs/security.md), [Deploying to AWS](docs/DEPLOY.md), [Fritzing sketch](docs/fritzing/) |
 
 ## Run the server (on your PC)
 
