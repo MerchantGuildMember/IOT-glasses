@@ -25,6 +25,10 @@ how my idea fits it, then write a first working version for the checkpoint.
   page and a quiz. These came as patch files because the AI could not push to GitHub then. I did not apply
   them as they were; the 30 November session rebuilt those parts in smaller, tested branches.
 
+- A set of Pi reference notes (how to find the Pi on the network, share the laptop's connection over
+  ethernet, fix the clock when the college network blocks time sync, reset a lost password) and a script
+  that finds the Pi's IP address.
+
 **What I changed / checked.** Set up the Pi myself (network sharing, clock fix at college) and tried the
 scripts on it.
 
@@ -66,9 +70,6 @@ Hardware steps are in `pi/WIRING.md` and still need testing on the real Pi.
 **What I still need to do myself.** Wire and test the hardware, deploy to AWS on my domain, make the
 Fritzing sketch, record the screencast, fill in the AI usage cover sheet.
 
-**What I learned / can explain.** _Fill in after going through the study guide: e.g. why scrypt and a
-salt, how the MQTT ACL `%u` pattern isolates devices, why obstacle detection runs on the Pi._
-
 ## Session: 7 December 2026
 
 **What I asked for.** Get the repository ready to submit: the Claude API as the default LLM (I am paying
@@ -94,8 +95,42 @@ route except `/login` needs a login (the Pi's upload needs the device token), th
 Mosquitto configs replace the defaults, and that data is encrypted in transit (HTTPS, MQTT over TLS)
 and at rest (Fernet, encrypted EBS disk). The only problem found was the cookie setting above.
 
-**How I checked it.** _Fill in, e.g.: ran the server tests (84 pass), opened the Fritzing sketch and
-compared it with my wiring on the Pi, logged in on the live site._
+**AWS deployment (same day, separate session).** I asked for a production deployment on AWS that meets
+the brief: Nginx in front of the app, a self-hosted Mosquitto broker over TLS, Docker Compose, HTTPS on my
+own domain, and no default configurations or committed secrets. The AI produced `docker-compose.yml`, the
+app `Dockerfile`, a custom Nginx configuration, the Mosquitto TLS configuration, a certificate renewal hook
+and the step-by-step runbook in `docs/DEPLOY.md`. It tested the full stack locally with a test certificate
+before I deployed it.
 
-**What I still need to do myself.** Wire and test the hardware against the sketch, put my Claude API key
-in `server/.env` on the server, record the screencast, fill in the cover sheet and the AI usage cover sheet.
+## Session: 8 December 2026 (deployment and hardware)
+
+**What I asked for.** Step-by-step guidance while I deployed the server to AWS and connected the Pi, help
+diagnosing the problems I hit along the way, and a script for the screencast.
+
+**What I did, with the AI guiding.**
+- Launched the EC2 instance (Ubuntu 24.04, encrypted disk, a security group allowing only SSH from my IP,
+  HTTP, HTTPS and MQTT over TLS), attached an Elastic IP, and added the `glasses.ksander.org` DNS record
+  in Cloudflare with the proxy turned off so MQTT on port 8883 reaches the server.
+- Installed Docker, generated fresh secrets on the server, created the MQTT accounts, obtained the
+  Let's Encrypt certificate and started the containers.
+- Wired the VL53L0X distance sensor, the LED with its resistor, the AM2302 temperature and humidity
+  sensor and the Pi Camera Module 3, with the AI explaining breadboard rows, resistor colour codes and
+  which of my parts would not work with the Pi (the ESP32 camera boards, the unsoldered amplifier).
+- Moved the Pi's settings from my old local setup to the live server.
+
+**Problems found and fixed.**
+- `main` was missing the deploy files, which had only been merged into `develop`. The AI opened a PR that
+  brought `main` up to date and resolved the conflicts (PR #6).
+- Multi-line pastes were mangled by my SSH terminal, so the AI switched to one-line commands.
+- The Pi's old `.env` used outdated setting names and a wrong device name, so it never connected to MQTT.
+- The server's MQTT password did not match the broker's, which the broker log showed as "not authorised".
+  The AI gave a command that copies the password from the settings file into the broker without retyping it.
+
+**How I checked it.** Logged in on https://glasses.ksander.org, took a photo with the Pi camera and got
+the Claude description on the dashboard, watched the device go online and the distance and obstacle alert
+update live, and ran the security checks shown in the screencast (HTTP redirect, 401 without login, MQTT
+refused without a password, port 1883 closed).
+
+**Known gaps.** The AM2302 readings do not come through yet, and the amplifier and speaker are not
+connected (speech uses the Pi's audio jack). The AI also drafted the screencast script, which I adapted
+to what my prototype actually does.
