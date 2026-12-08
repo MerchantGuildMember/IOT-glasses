@@ -7,6 +7,11 @@ and can send a spoken message to the wearer. The Pi and the server talk through 
 
 DkIT Software Development, IoT I-CA. Platform: **Raspberry Pi 4**.
 
+- **Repository:** https://github.com/MerchantGuildMember/IOT-glasses
+- **Live dashboard:** https://glasses.ksander.org (login required)
+- **Architecture diagram:** [docs/architecture.png](docs/architecture.png) (explained in [docs/architecture.md](docs/architecture.md))
+- **Fritzing sketch:** [docs/fritzing/smart-glasses.fzz](docs/fritzing/smart-glasses.fzz) ([breadboard view as an image](docs/fritzing/smart-glasses-breadboard.png))
+
 ## Repo layout
 
 | Folder | What's in it |
@@ -14,8 +19,8 @@ DkIT Software Development, IoT I-CA. Platform: **Raspberry Pi 4**.
 | `server/` | FastAPI web app: login, dashboard, MQTT bridge, encrypted storage, and the `/api/capture` endpoint the Pi calls |
 | `pi/glasses/` | The program that runs on the glasses (`python -m glasses`) |
 | `pi/*.py` | Small scripts to test each piece of hardware on its own, plus [WIRING.md](pi/WIRING.md) |
-| `deploy/` | Nginx, Mosquitto and systemd configs for AWS |
-| `docs/` | [Architecture](docs/architecture.md), [Security](docs/security.md), [Deploying to AWS](docs/DEPLOY.md) |
+| `docker-compose.yml`, `deploy/` | The cloud side: nginx, app and Mosquitto containers and their configs (plus a systemd unit to start the Pi program at boot) |
+| `docs/` | [Architecture](docs/architecture.md), [Security](docs/security.md), [Deploying to AWS](docs/DEPLOY.md), [Fritzing sketch](docs/fritzing/) |
 
 ## Run the server (on your PC)
 
@@ -24,7 +29,7 @@ cd server
 python -m venv .venv
 .venv\Scripts\activate          # Windows  (Linux/Mac: source .venv/bin/activate)
 pip install -r requirements.txt
-copy .env.example .env          # then fill in the secrets (Linux/Mac: cp)
+copy .env.example .env          # then fill in the secrets (Linux/Mac: cp); set HTTPS_ONLY=0 for local http
 python -m app.manage add-user carer     # create a dashboard login (hidden password prompt)
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
@@ -34,7 +39,7 @@ Open http://localhost:8000 and log in with that user. Leave `MQTT_HOST` empty to
 ## Tests (no hardware needed)
 
 ```bash
-cd server && pip install -r requirements-dev.txt && pytest      # 79 tests
+cd server && pip install -r requirements-dev.txt && pytest      # 84 tests
 cd pi && pip install pytest python-dotenv && pytest             # 53 tests
 ```
 
@@ -43,10 +48,12 @@ The Pi code talks to hardware through small interfaces with fake versions, so
 
 ### Choosing the LLM
 
-- **None (image only):** set `LLM_BACKEND=none`. The Pi's photo shows up on the dashboard, and no description is generated.
+- **Claude API (default):** `LLM_BACKEND=claude`. Put your key in `ANTHROPIC_API_KEY` in `server/.env`
+  (create one at https://console.anthropic.com). You pay per photo. `CLAUDE_MODEL` defaults to
+  `claude-opus-5-5`; `claude-haiku-5-5` is much cheaper. The server refuses to start without the key.
 - **Free, local:** install a vision model in LM Studio (for example Gemma 3 4B or Qwen2.5-VL 7B), then start its local server (Developer tab → Start server).
   Set `LLM_BACKEND=local` and `LOCAL_LLM_MODEL` to the model name LM Studio shows.
-- **Claude API:** set `LLM_BACKEND=claude` and `ANTHROPIC_API_KEY`. You pay per photo. `CLAUDE_MODEL` defaults to `claude-opus-5-5`; `claude-haiku-5-5` is much cheaper.
+- **None (image only):** set `LLM_BACKEND=none`. The Pi's photo shows up on the dashboard, and no description is generated.
 
 ## Run on the Pi
 
@@ -62,7 +69,7 @@ python -m glasses --image test.jpg               # same, with a saved photo inst
 
 ## Deploy
 
-See [docs/DEPLOY.md](docs/DEPLOY.md) for AWS (EC2, custom HTTPS domain, Nginx, Mosquitto).
+See [docs/DEPLOY.md](docs/DEPLOY.md) for AWS: one EC2 instance running nginx, the app and Mosquitto with Docker Compose, on a custom HTTPS domain.
 
 ## Security
 
@@ -72,6 +79,7 @@ Summary (details in [docs/security.md](docs/security.md)):
 - Every dashboard page and API needs a login. Passwords are scrypt-hashed; logins are rate-limited and CSRF-protected.
 - The device endpoint needs a secret device token; uploads are size- and type-checked.
 - Photos and descriptions are encrypted at rest (Fernet); the EBS disk is encrypted too.
+- The app container runs as a non-root user on a private network with no published port; only nginx and Mosquitto face the internet.
 - HTTPS everywhere (Nginx, TLS 1.2+), MQTT over TLS with per-device logins and topic ACLs.
 - The interactive API docs (`/docs`) are turned off.
 

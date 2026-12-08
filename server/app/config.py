@@ -41,8 +41,10 @@ class Settings:
     data_encryption_key: str
     database_path: Path
     data_dir: Path
-    llm_backend: str = "none"
-    https_only: bool = False
+    llm_backend: str = "claude"
+    anthropic_api_key: str = field(default="", repr=False)
+    claude_model: str = "claude-opus-5-5"
+    https_only: bool = True
     max_image_bytes: int = 5 * 1024 * 1024
     login_max_attempts: int = 5
     login_lockout_seconds: int = 300
@@ -99,7 +101,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         load_dotenv(SERVER_DIR / ".env")
         env = dict(os.environ)
 
-    llm_backend = env.get("LLM_BACKEND", "none").strip().lower() or "none"
+    llm_backend = env.get("LLM_BACKEND", "claude").strip().lower() or "claude"
     if llm_backend not in VALID_LLM_BACKENDS:
         raise SettingsError(f"LLM_BACKEND must be one of {sorted(VALID_LLM_BACKENDS)}, got {llm_backend!r}")
 
@@ -116,7 +118,9 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         database_path=Path(env.get("DATABASE_PATH") or data_dir / "glasses.db"),
         data_dir=data_dir,
         llm_backend=llm_backend,
-        https_only=_bool(env, "HTTPS_ONLY", False),
+        anthropic_api_key=_require_anthropic_key(env) if llm_backend == "claude" else "",
+        claude_model=env.get("CLAUDE_MODEL", "").strip() or "claude-opus-5-5",
+        https_only=_bool(env, "HTTPS_ONLY", True),
         max_image_bytes=_int(env, "MAX_IMAGE_BYTES", 5 * 1024 * 1024),
         login_max_attempts=_int(env, "LOGIN_MAX_ATTEMPTS", 5),
         login_lockout_seconds=_int(env, "LOGIN_LOCKOUT_SECONDS", 300),
@@ -154,3 +158,13 @@ def _require_mqtt_password(env: dict[str, str]) -> str:
     if password.lower() in PLACEHOLDER_VALUES or len(password) < 16:
         raise SettingsError("MQTT_PASSWORD must be set (16+ characters).")
     return password
+
+
+def _require_anthropic_key(env: dict[str, str]) -> str:
+    key = env.get("ANTHROPIC_API_KEY", "").strip()
+    if key.lower() in PLACEHOLDER_VALUES:
+        raise SettingsError(
+            "LLM_BACKEND is claude, so ANTHROPIC_API_KEY must be set. "
+            "Create a key at https://console.anthropic.com, or set LLM_BACKEND=local or none."
+        )
+    return key

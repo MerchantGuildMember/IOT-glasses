@@ -11,7 +11,7 @@ system is protected, and the known gaps.
 | Browser ↔ server | HTTPS via Nginx, TLS 1.2+ only, Let's Encrypt certificate, HSTS so the browser never falls back to HTTP |
 | Pi → server (photos) | HTTPS; the Pi refuses an `http://` server address unless `ALLOW_INSECURE_HTTP=1` is set for home testing; `requests` verifies the certificate |
 | Pi ↔ broker, server ↔ broker | MQTT over TLS on port 8883; clients verify the broker's certificate and hostname; plain port 1883 is never opened |
-| Server → LLM | HTTPS to the Anthropic API (or LM Studio on the local machine) |
+| Server → LLM | HTTPS to the Claude API (the default); the API key lives only in the server's `.env`. LM Studio on the local machine is an offline alternative |
 
 ## Data at rest (stored)
 
@@ -20,7 +20,7 @@ system is protected, and the known gaps.
 | Dashboard passwords | Never stored. scrypt hash with a random 16-byte salt per user |
 | Photos | Fernet-encrypted files (AES + HMAC) with random names, mode 600 |
 | LLM descriptions | Fernet-encrypted in the database |
-| Database file | Mode 600, owned by the `glasses` service user |
+| Database file | Mode 600, in a Docker volume only the app container mounts, owned by its non-root user |
 | Whole disk | EBS volume encryption turned on when creating the EC2 instance |
 | Secrets (`.env`) | Mode 600, git-ignored, only on the server or Pi |
 
@@ -32,7 +32,7 @@ on their own, and they are still covered by the disk encryption.
 
 - **Web server.** Every page and API except `/login` needs a session login
   (tests check each one returns 401). Sessions are signed cookies,
-  `HttpOnly`, `SameSite=Strict`, `Secure` when HTTPS_ONLY is on, 8 hour
+  `HttpOnly`, `SameSite=Strict`, `Secure` (HTTPS_ONLY is on unless turned off for local testing), 8 hour
   lifetime, and a fresh session is started at login. Five wrong passwords
   lock that IP + username out for five minutes, plus an Nginx rate limit.
   The error never says whether the username exists. FastAPI's `/docs` are
@@ -60,15 +60,21 @@ on their own, and they are still covered by the disk encryption.
   nothing is passed to a shell (`subprocess` with a list, and `--` before
   text given to espeak-ng).
 - **Server machine.** Security group opens only 22 (from my IP), 80, 443
-  and 8883. The app runs as an unprivileged user bound to 127.0.0.1 with
-  systemd sandboxing. Nginx's default site is removed, its version hidden.
+  and 8883. The app runs in a container as a non-root user with a read-only
+  filesystem and no Linux capabilities, on a private Docker network with no
+  published port; only nginx (80/443) and Mosquitto (8883) are exposed.
+  Nginx uses our own config instead of the image's default site, closes
+  connections that don't ask for our domain, and hides its version.
 
 ## Secrets
 
 All secrets come from `.env` files (git-ignored) and are checked at start:
 the server refuses to start if one is missing, still the example value, or
-too short. `Settings` hides secrets from logs. LLM errors are logged on the
-server but not shown on the dashboard.
+too short. With the Claude backend (the default) it also refuses to start
+without `ANTHROPIC_API_KEY`. `Settings` hides secrets from logs. LLM errors
+are logged on the server but not shown on the dashboard. The git history
+was checked for keys, tokens, certificates and `.env` files before
+submission; none were ever committed.
 
 ## Known issues and limits
 

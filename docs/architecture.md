@@ -7,28 +7,31 @@ flowchart LR
     subgraph Pi["Raspberry Pi 4 (the glasses)"]
         TOF[VL53L0X distance<br/>I2C 0x29] --> DET[Obstacle detection<br/>median filter + time to collision]
         DET --> LED[Alert LED<br/>GPIO17]
-        DET --> SPK[Speaker<br/>espeak-ng]
+        DET --> SPK[Speaker<br/>MAX98357A I2S amp]
         DHT[DHT22 temp/humidity<br/>GPIO4]
         BTN[Capture: Enter key<br/>or carer command] --> CAM[Camera]
+        DET --> MQC[MQTT client<br/>last will: offline]
+        DHT --> MQC
+        MQC -- "say command" --> SPK
     end
 
-    subgraph AWS["AWS EC2 · glasses.example.com · encrypted EBS disk"]
-        NGX[Nginx<br/>TLS 1.2+ on 443] --> APP[FastAPI app<br/>127.0.0.1:8000]
-        MQ[(Mosquitto broker<br/>TLS on 8883<br/>passwords + ACL)]
-        APP <--> MQ
-        APP --> DB[(SQLite<br/>hashed passwords<br/>Fernet-encrypted photos<br/>and descriptions)]
+    subgraph AWS["AWS EC2 · glasses.ksander.org · encrypted EBS disk · Docker Compose"]
+        NGX[nginx container<br/>TLS 1.2+ on 443<br/>80 redirects to HTTPS] --> APP[app container<br/>FastAPI, non-root, read-only<br/>no published port]
+        MQ[(mosquitto container<br/>TLS on 8883<br/>passwords + ACL)]
+        APP <-- "MQTT/TLS" --> MQ
+        APP --> DB[(SQLite volume<br/>hashed passwords<br/>Fernet-encrypted photos<br/>and descriptions)]
     end
 
-    LLM[LLM<br/>Claude API or LM Studio]
+    LLM[Claude API<br/>claude-opus-5-5]
     CARER([Carer's browser])
 
-    DET -- "MQTT/TLS: readings, alerts, status" --> MQ
-    DHT -- "MQTT/TLS: readings" --> MQ
-    MQ -- "MQTT/TLS: say / capture commands" --> SPK
+    MQC <-- "MQTT/TLS: readings, alerts, status up<br/>say / capture commands down" --> MQ
     CAM -- "HTTPS + device token: photo" --> NGX
-    APP -- "HTTPS: image" --> LLM
+    APP -- "HTTPS + API key: photo" --> LLM
     CARER -- "HTTPS + login + CSRF" --> NGX
 ```
+
+The same diagram as an image, for the report: [architecture.png](architecture.png) ([SVG](architecture.svg)).
 
 ## Data flows
 
@@ -39,7 +42,7 @@ flowchart LR
 | Online / offline | Pi → Mosquitto (retained, last will) → FastAPI | MQTT over TLS | broker publishes "offline" if the Pi vanishes |
 | Commands (say, capture) | Carer → FastAPI → Mosquitto → Pi | HTTPS, then MQTT/TLS | login + CSRF on the dashboard; only the server account may write `commands`; Pi accepts only two exact command shapes |
 | Photo | Pi → Nginx → FastAPI | HTTPS | secret device token, size limit, real file type check, stored encrypted |
-| Description | FastAPI → LLM → FastAPI → Pi | HTTPS | API key only on the server; returned in the upload response and stored encrypted |
+| Description | FastAPI → Claude API → FastAPI → Pi | HTTPS | API key only on the server (git-ignored `.env`); returned in the upload response and stored encrypted |
 | Dashboard | Browser ↔ Nginx ↔ FastAPI | HTTPS | login, hashed passwords, lockout, CSRF, strict security headers |
 
 ## Why these choices
@@ -52,9 +55,10 @@ flowchart LR
   only *reports* alerts; it does not need the server to raise them.
 - **SQLite.** One file on the server, no database port open to the network,
   easy to back up. It is enough for one carer and a few devices.
-- **One EC2 instance.** Nginx, FastAPI and Mosquitto on the same machine keep
-  costs at free tier. FastAPI listens only on 127.0.0.1, so the outside
-  world can reach it only through Nginx.
+- **One EC2 instance, three containers.** Nginx, FastAPI and Mosquitto run
+  under Docker Compose on the same machine, which keeps costs at free tier and
+  makes the setup repeatable. The app container publishes no port, so the
+  outside world can reach it only through Nginx.
 
 ## Code map
 
@@ -73,7 +77,8 @@ flowchart LR
 | `pi/glasses/hardware.py` | Real and fake sensors, LED, speaker, camera |
 | `pi/glasses/link.py` | Pi's MQTT connection and HTTPS upload |
 | `pi/glasses/app.py` | Main loop on the glasses |
-| `deploy/` | Nginx, Mosquitto, systemd configs for AWS |
+| `docker-compose.yml`, `server/Dockerfile` | The cloud side: nginx, app and Mosquitto containers |
+| `deploy/` | Nginx and Mosquitto configs for the containers; systemd unit for the Pi |
 
 ## Hardware
 
