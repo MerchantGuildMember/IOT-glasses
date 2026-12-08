@@ -1,0 +1,90 @@
+# Smart Glasses: the whole cloud side on one EC2 host.
+#
+#   nginx      ports 80/443  HTTPS for the dashboard and the Pi's photo uploads
+#   app        (no port)     FastAPI, only reachable through nginx
+#   mosquitto  port 8883     MQTT over TLS for the Pi; plain 1883 is never opened
+#
+# Settings come from two git-ignored files:
+#   ./.env         DOMAIN=glasses.example.com   (read by compose itself)
+#   server/.env    the app's secrets            (see server/.env.example)
+# Certificates and the MQTT password file live outside the repo, under
+# /etc/letsencrypt and /etc/iot-glasses (see docs/DEPLOY.md).
+
+name: iot-glasses
+
+services:
+  app:
+    build: ./server
+    image: iot-glasses-app
+    env_file: ./server/.env
+    environment:
+      DATA_DIR: /data
+      HTTPS_ONLY: "1"
+      # The broker's TLS certificate is for the public domain, so the app
+      # connects by that name too. The alias on the mosquitto service below
+      # makes the name resolve to the broker container inside this network.
+      MQTT_HOST: ${DOMAIN:?Set DOMAIN in ./.env}
+      MQTT_PORT: "8883"
+    volumes:
+      - app-data:/data
+    depends_on:
+      - mosquitto
+    networks:
+      backend:
+        ipv4_address: 172.28.0.20
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  nginx:
+    image: nginx:1.30-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in ./.env}
+      # Only ${DOMAIN} is filled in; nginx's own $variables are left alone.
+      NGINX_ENVSUBST_FILTER: "^DOMAIN$$"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/nginx/glasses.conf.template:/etc/nginx/templates/glasses.conf.template:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    depends_on:
+      - app
+    networks:
+      backend:
+        # Fixed address, so the app trusts X-Forwarded-For from nginx only.
+        ipv4_address: 172.28.0.10
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  mosquitto:
+    image: eclipse-mosquitto:2.1-alpine
+    ports:
+      - "8883:8883"
+    volumes:
+      - ./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      # passwd, acl and certs/ are copied here, owned by the broker's user
+      # (uid 1883), by deploy/install-mosquitto-files.sh.
+      - /etc/iot-glasses/mosquitto:/mosquitto/secure:ro
+      - mosquitto-data:/mosquitto/data
+    networks:
+      backend:
+        ipv4_address: 172.28.0.30
+        aliases:
+          - ${DOMAIN:?Set DOMAIN in ./.env}
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  app-data:
+  mosquitto-data:
