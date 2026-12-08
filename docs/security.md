@@ -34,7 +34,8 @@ on their own, and they are still covered by the disk encryption.
   (tests check each one returns 401). Sessions are signed cookies,
   `HttpOnly`, `SameSite=Strict`, `Secure` when HTTPS_ONLY is on, 8 hour
   lifetime, and a fresh session is started at login. Five wrong passwords
-  lock that IP + username out for five minutes, plus an Nginx rate limit.
+  lock that IP + username out for five minutes, and twenty wrong passwords
+  from one IP (any usernames) lock that IP out, plus an Nginx rate limit.
   The error never says whether the username exists. FastAPI's `/docs` are
   off.
 - **Forms and buttons.** CSRF tokens on login, logout and the command
@@ -44,7 +45,10 @@ on their own, and they are still covered by the disk encryption.
   sniffing, no referrer. Server text is shown with `textContent`.
 - **Device upload.** Needs the secret `X-Device-Token` (compared in
   constant time). Size limit, and the file's magic bytes must match JPEG or
-  PNG. The uploaded filename is never used.
+  PNG. The uploaded filename is never used. Each photo costs LLM credit,
+  so uploads are rate-limited: one per second, one LLM call at a time, and
+  500 per 24 hours (all configurable). The limit is checked after the token,
+  so strangers cannot use up the real glasses' quota.
 - **Communication channels (MQTT).** No anonymous clients. Each Pi has its
   own username (its device id) and password, and the ACL uses
   `pattern ... glasses/%u/...` so it can only use its own topics. Only the
@@ -72,7 +76,8 @@ server but not shown on the dashboard.
 
 ## Known issues and limits
 
-- The login limiter lives in memory, so it resets if the server restarts.
+- The login and upload limiters live in memory, so they reset if the
+  server restarts. The Anthropic console's spend limit is the final cap.
 - One device token is shared by all devices of this server; per-device
   tokens would be better with many glasses.
 - Readings are not encrypted at the field level (see above).

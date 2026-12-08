@@ -39,6 +39,7 @@ I chose MQTT with Mosquitto as the pub-sub service.
 | `fix/speak-option-injection` | Text starting with "-" was read as an espeak-ng option |
 | `feature/aws-deploy-configs` | Nginx, Mosquitto (TLS + ACL), systemd units, deployment guide |
 | `docs/architecture-and-security` | Architecture diagram, security write-up, wiring first-run checklist, this log |
+| `claude/project-thread-ddz7gd` | Photo upload rate limit (1/s, one LLM call at a time, 500/day) and a per-IP login cap, to protect the LLM credit |
 
 **How I checked it.** Ran both test suites (server and Pi) and the glasses program in `--fake` mode.
 Hardware steps are in `pi/WIRING.md` and still need testing on the real Pi.

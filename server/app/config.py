@@ -46,6 +46,9 @@ class Settings:
     max_image_bytes: int = 5 * 1024 * 1024
     login_max_attempts: int = 5
     login_lockout_seconds: int = 300
+    # Photo upload limits, to protect the LLM credit (see CaptureRateLimiter).
+    capture_min_interval_seconds: float = 1.0
+    capture_daily_limit: int = 500
     # Which glasses this server looks after. Also its MQTT username, so the
     # broker's ACL can tie each device to its own topics.
     device_id: str = "glasses-01"
@@ -93,6 +96,19 @@ def _int(env: dict[str, str], name: str, default: int, minimum: int = 1) -> int:
     return value
 
 
+def _float(env: dict[str, str], name: str, default: float, minimum: float = 0.0) -> float:
+    raw = env.get(name, "")
+    if raw == "":
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise SettingsError(f"{name} must be a number, got {raw!r}") from exc
+    if not value >= minimum:  # also rejects NaN
+        raise SettingsError(f"{name} must be at least {minimum}")
+    return value
+
+
 def load_settings(env: dict[str, str] | None = None) -> Settings:
     """Build Settings from a dict (tests) or from the real environment + server/.env."""
     if env is None:
@@ -120,6 +136,8 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         max_image_bytes=_int(env, "MAX_IMAGE_BYTES", 5 * 1024 * 1024),
         login_max_attempts=_int(env, "LOGIN_MAX_ATTEMPTS", 5),
         login_lockout_seconds=_int(env, "LOGIN_LOCKOUT_SECONDS", 300),
+        capture_min_interval_seconds=_float(env, "CAPTURE_MIN_INTERVAL_SECONDS", 1.0),
+        capture_daily_limit=_int(env, "CAPTURE_DAILY_LIMIT", 500),
         device_id=device_id,
         mqtt_host=mqtt_host,
         mqtt_port=_int(env, "MQTT_PORT", 8883),

@@ -85,3 +85,11 @@ def test_security_headers_present(client):
     assert "script-src 'self'" in headers["content-security-policy"]
     assert headers["x-frame-options"] == "DENY"
     assert headers["x-content-type-options"] == "nosniff"
+
+
+def test_one_ip_cannot_get_round_the_lockout_with_new_usernames(app, client):
+    # 5 tries per username, but at most 20 failures per IP across all names.
+    for i in range(20):
+        assert login(client, username=f"guess{i}", password="nope").status_code == 401
+    assert login(client, username="another", password="nope").status_code == 429
+    assert login(client).status_code == 429  # even the right password waits it out
