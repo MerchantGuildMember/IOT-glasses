@@ -9,6 +9,7 @@ DkIT Software Development, IoT I-CA. Platform: **Raspberry Pi 4**.
 
 - **Repository:** https://github.com/MerchantGuildMember/IOT-glasses
 - **Live dashboard:** https://glasses.ksander.org (login required)
+- **Screencast:** https://youtu.be/PPRQWzO6Rts
 - **Architecture diagram:** [docs/architecture.png](docs/architecture.png) (explained in [docs/architecture.md](docs/architecture.md))
 - **Fritzing sketch:** [docs/fritzing/smart-glasses.fzz](docs/fritzing/smart-glasses.fzz) ([breadboard view as an image](docs/fritzing/smart-glasses-breadboard.png))
 
