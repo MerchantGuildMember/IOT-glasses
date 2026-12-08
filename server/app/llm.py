@@ -1,7 +1,7 @@
 """Turn an image into a short spoken-style description.
 
 Two backends, picked with the LLM_BACKEND setting:
-  - "claude": Anthropic API (needs ANTHROPIC_API_KEY, paid per use)
+  - "claude" (default): Anthropic API (needs ANTHROPIC_API_KEY, paid per use)
   - "local":  LM Studio running on your own PC (free, needs a vision model loaded)
 
 Both call `on_text(chunk)` as text arrives, so the dashboard can show
@@ -14,6 +14,8 @@ from typing import Callable
 
 import httpx
 
+from .config import Settings
+
 SYSTEM_PROMPT = (
     "You help a visually impaired person understand what is in front of them. "
     "Describe the image in one or two short sentences, as if speaking to them. "
@@ -24,26 +26,29 @@ USER_PROMPT = "What is in front of me?"
 
 
 async def describe_image(
-    backend: str, image_bytes: bytes, media_type: str, on_text: Callable[[str], None]
+    settings: Settings, image_bytes: bytes, media_type: str, on_text: Callable[[str], None]
 ) -> str:
-    """The backend comes from Settings, so the server and .env.example agree on the default ("none")."""
+    """The backend, key and model come from Settings, which checked them at startup."""
+    backend = settings.llm_backend
     if backend == "claude":
-        return await _describe_with_claude(image_bytes, media_type, on_text)
+        return await _describe_with_claude(settings, image_bytes, media_type, on_text)
     if backend == "local":
         return await _describe_with_local(image_bytes, media_type, on_text)
     raise RuntimeError(f"Unknown LLM_BACKEND '{backend}', use 'claude' or 'local'")
 
 
-async def _describe_with_claude(image_bytes: bytes, media_type: str, on_text: Callable[[str], None]) -> str:
+async def _describe_with_claude(
+    settings: Settings, image_bytes: bytes, media_type: str, on_text: Callable[[str], None]
+) -> str:
     import anthropic
 
-    client = anthropic.AsyncAnthropic()  # reads ANTHROPIC_API_KEY from the environment
+    client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
     image_b64 = base64.standard_b64encode(image_bytes).decode("utf-8")
 
     # Streaming so the dashboard can show the text as it is written.
     # "fallbacks" lets the API retry on another model if this one declines.
     async with client.beta.messages.stream(
-        model=os.getenv("CLAUDE_MODEL", "claude-opus-5-5"),
+        model=settings.claude_model,
         max_tokens=1024,
         system=SYSTEM_PROMPT,
         output_config={"effort": "low"},  # short descriptive task: keep it fast and cheap

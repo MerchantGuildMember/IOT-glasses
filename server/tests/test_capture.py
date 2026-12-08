@@ -85,8 +85,8 @@ def test_llm_is_called_and_description_saved(app, env, monkeypatch):
     from app import main
     from app.config import load_settings
 
-    async def fake_llm(backend, image_bytes, media_type, on_text):
-        assert backend == "local"
+    async def fake_llm(settings, image_bytes, media_type, on_text):
+        assert settings.llm_backend == "local"
         on_text("A chair ")
         on_text("on the left.")
         return "A chair on the left."
