@@ -83,7 +83,7 @@ chmod 600 .env          # only your user can read the secrets
 python -m glasses --fake --steps 120   # runs the full program with fake sensors
 ```
 
-Fritzing: the brief wants a Fritzing sketch of this wiring. Fritzing has parts for the Pi 4, DHT22, LED and resistor. Search "VL53L0X" in its parts bin, or use the Adafruit Fritzing library.
+Fritzing: the sketch of this wiring is in `docs/fritzing/` (see [Fritzing sketch](#fritzing-sketch) below).
 
 ## First run checklist (when the Pi is wired up)
 
@@ -106,8 +106,18 @@ Do these in order. Each step tests one thing, so if something breaks you know wh
    the device as **online**, live distance, and alerts. Try "Say it" and "Ask glasses to look".
 10. **Start at boot.** Install `deploy/systemd/glasses-pi.service` and reboot.
 
-## Fritzing sketch checklist
+## Fritzing sketch
 
-Parts: Raspberry Pi 4, VL53L0X breakout, DHT22, red LED + 220 Ω resistor, speaker (3.5 mm or MAX98357A).
-Use the wire colours above (red 3.3 V, black GND, blue SDA, yellow SCL) so the sketch matches the photos in the screencast.
-Export as PNG into `docs/` and link it from the README.
+The sketch of this wiring is [docs/fritzing/smart-glasses.fzz](../docs/fritzing/smart-glasses.fzz)
+(open it with Fritzing 1.0 or later). It shows the Raspberry Pi 4, the VL53L0X, the DHT22, the LED with
+its 220 Ω resistor, and the MAX98357A amp with the speaker, all wired to the pins in the tables above.
+Wire colours: red power, black GND, blue SDA, yellow SCL, orange LED, green data.
+The breadboard view is also saved as [an image](../docs/fritzing/smart-glasses-breadboard.png).
+
+The VL53L0X and MAX98357A parts are from the [Adafruit Fritzing library](https://github.com/adafruit/Fritzing-Library)
+(CC BY-SA) and are bundled inside the `.fzz`, so nothing else needs installing. They look like the Adafruit
+boards; the pins and wiring are the same on the generic boards. The camera is not drawn: it plugs into
+the camera port or a USB port, not the GPIO header.
+
+The schematic view starts unrouted: Fritzing shows the connections as dashed lines, which you can
+route with *Routing > Autoroute* if you want a schematic image too.

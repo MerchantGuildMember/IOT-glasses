@@ -33,6 +33,8 @@ def env(tmp_path):
         # Most tests upload several photos in a row; the rate-limit tests
         # in test_capture.py turn the 1-per-second rule back on.
         "CAPTURE_MIN_INTERVAL_SECONDS": "0",
+        # The test client talks plain http://testserver, so secure-only cookies would never come back.
+        "HTTPS_ONLY": "0",
     }
 
 
