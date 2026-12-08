@@ -121,3 +121,72 @@ def test_llm_failure_hides_details(env, monkeypatch):
 
 def test_device_token_constant_is_long():
     assert len(DEVICE_TOKEN) >= 32
+
+
+# ---------- Rate limit (protects the LLM credit) ----------
+
+
+@pytest.fixture
+def clock(app):
+    """Fake clock with the real 1-photo-per-second rule switched on."""
+    now = [1000.0]
+    app.state.capture_limiter.clock = lambda: now[0]
+    app.state.capture_limiter.min_interval = 1.0
+    return now
+
+
+def test_second_photo_within_a_second_is_refused(client, clock):
+    assert upload(client).status_code == 200
+    clock[0] += 0.5
+    response = upload(client)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "1"
+    clock[0] += 0.6
+    assert upload(client).status_code == 200
+
+
+def test_bad_token_does_not_use_up_the_limit(client, clock):
+    for _ in range(5):
+        assert upload(client, token="x" * 64).status_code == 401
+    # The real glasses can still send straight away.
+    assert upload(client).status_code == 200
+
+
+def test_only_one_llm_call_at_a_time(app, client):
+    app.state.capture_limiter.busy = True  # as if a description is still streaming
+    assert upload(client).status_code == 429
+    app.state.capture_limiter.busy = False
+    assert upload(client).status_code == 200
+
+
+def test_slot_is_freed_after_an_error(app, client, clock, monkeypatch):
+    import app.main as main_module
+
+    async def broken_llm(*args, **kwargs):
+        raise RuntimeError("API down")
+
+    monkeypatch.setattr(main_module, "describe_image", broken_llm)
+    object.__setattr__(app.state.settings, "llm_backend", "claude")
+    assert upload(client).status_code == 502
+    assert app.state.capture_limiter.busy is False
+    clock[0] += 2
+    assert upload(client).status_code == 502  # not 429: the failed call did not leave it stuck
+
+
+def test_daily_limit(env):
+    from fastapi.testclient import TestClient
+
+    from app.config import load_settings
+    from app.main import create_app
+
+    env["CAPTURE_DAILY_LIMIT"] = "3"
+    application = create_app(load_settings(env))
+    client = TestClient(application)
+    clock = [1000.0]
+    application.state.capture_limiter.clock = lambda: clock[0]
+    for _ in range(3):
+        assert upload(client).status_code == 200
+        clock[0] += 60
+    assert upload(client).status_code == 429
+    clock[0] += 24 * 3600  # a day later the oldest ones have dropped out
+    assert upload(client).status_code == 200

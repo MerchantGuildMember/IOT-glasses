@@ -28,7 +28,7 @@ from .crypto import Encryptor
 from .db import Database
 from .passwords import DUMMY_HASH, verify_password
 from .pubsub import MqttBridge
-from .security import LoginRateLimiter, SecurityHeadersMiddleware, csrf_ok, get_csrf_token, sniff_image_type
+from .security import CaptureRateLimiter, LoginRateLimiter, SecurityHeadersMiddleware, csrf_ok, get_csrf_token, sniff_image_type
 from .storage import CaptureStore
 from .llm import describe_image
 
@@ -84,6 +84,8 @@ def create_app(settings: Settings) -> FastAPI:
     templates = Jinja2Templates(directory=BASE_DIR / "templates")
     limiter = LoginRateLimiter(settings.login_max_attempts, settings.login_lockout_seconds)
     app.state.limiter = limiter
+    capture_limiter = CaptureRateLimiter(settings.capture_min_interval_seconds, settings.capture_daily_limit)
+    app.state.capture_limiter = capture_limiter
 
     app.state.live = state
 
@@ -243,7 +245,18 @@ def create_app(settings: Settings) -> FastAPI:
         if sniff_image_type(image_bytes) != image.content_type:
             raise HTTPException(status_code=415, detail="File content is not the image type it claims to be")
 
-        capture_id = store.save(settings.device_id, image_bytes, image.content_type, "Received")
+        # Rate limit only after the token and the file are checked, so bad
+        # requests from strangers never use up the real glasses' quota.
+        refused = capture_limiter.try_start()
+        if refused:
+            raise HTTPException(status_code=429, detail=refused, headers={"Retry-After": "1"})
+        try:
+            return await process_capture(image_bytes, image.content_type)
+        finally:
+            capture_limiter.finish()
+
+    async def process_capture(image_bytes: bytes, content_type: str) -> dict:
+        capture_id = store.save(settings.device_id, image_bytes, content_type, "Received")
         state["image_version"] = capture_id
         state["description"] = ""
 
@@ -260,7 +273,7 @@ def create_app(settings: Settings) -> FastAPI:
             state["description"] += chunk
 
         try:
-            description = await describe_image(settings.llm_backend, image_bytes, image.content_type, on_text)
+            description = await describe_image(settings.llm_backend, image_bytes, content_type, on_text)
         except Exception as exc:  # show the problem on the dashboard instead of crashing
             set_status("LLM error, see server log")
             store.set_result(capture_id, state["status"])

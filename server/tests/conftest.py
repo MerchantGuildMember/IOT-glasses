@@ -30,6 +30,9 @@ def env(tmp_path):
         "DATA_ENCRYPTION_KEY": Fernet.generate_key().decode(),
         "DATA_DIR": str(tmp_path / "data"),
         "LLM_BACKEND": "none",
+        # Most tests upload several photos in a row; the rate-limit tests
+        # in test_capture.py turn the 1-per-second rule back on.
+        "CAPTURE_MIN_INTERVAL_SECONDS": "0",
     }
 
 
